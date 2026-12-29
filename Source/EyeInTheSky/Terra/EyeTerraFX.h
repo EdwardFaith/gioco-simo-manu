@@ -131,6 +131,9 @@ private:
 
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> SolidISM;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> GlowISM;
+	/** (Claude di Manu) I colpi, i raggi e le scintille: un filo di luce con l'alone (Tools/build_bagliore_material.py), non piu' scatole accese. */
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> HaloISM;
+	FPool HaloPool;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> AshISM;
 	/** Il fumo: cubetti semitrasparenti (si vede attraverso, anche negli arrembaggi e nelle cannonate). */
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> HazeISM;

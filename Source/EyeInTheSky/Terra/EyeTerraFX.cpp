@@ -40,6 +40,10 @@ AEyeTerraFX::AEyeTerraFX()
 	};
 	SolidISM = MakeISM(TEXT("Solid"), true);
 	GlowISM = MakeISM(TEXT("Glow"), false);
+	HaloISM = MakeISM(TEXT("Halo"), false);
+	HaloISM->NumCustomDataFloats = 5;
+	HaloISM->SetAffectDistanceFieldLighting(false);
+	HaloISM->SetAffectDynamicIndirectLighting(false);
 	AshISM = MakeISM(TEXT("Ash"), false);
 	HazeISM = MakeISM(TEXT("Haze"), false);
 	DropISM = MakeISM(TEXT("Drop"), false);
@@ -47,6 +51,33 @@ AEyeTerraFX::AEyeTerraFX()
 	HazeISM->SetAffectDistanceFieldLighting(false);
 	HazeISM->SetAffectDynamicIndirectLighting(false);
 	HazeISM->SetVisibleInRayTracing(false);
+}
+
+// (Claude di Manu) LA LUCE DEI COLPI. Il materiale disegna un filo di luce dentro una scatola larga Swell volte il colpo: qui si fa la scatola.
+namespace EyeHalo
+{
+	constexpr float Swell = 6.f;   // = GONFIA in Tools/build_bagliore_material.py
+	/** Una lastra: due lati larghi e uno sottile. */
+	static bool Flat(const FVector& S)
+	{
+		const double Lo = S.GetMin(), Hi = S.GetMax();
+		return S.X + S.Y + S.Z - Lo - Hi > 2.6 * FMath::Max(Lo, 0.1);
+	}
+	/** Sottile vicino agli occhi (un colpo che ti sfiora non copre lo schermo), mai meno di un filo lontano. */
+	static FVector Box(const FVector& S, const FVector& At, const FQuat& Rot, const FVector& Eye)
+	{
+		const int32 A = S.X >= S.Y * 0.98 && S.X >= S.Z * 0.98 ? 0 : (S.Y >= S.Z ? 1 : 2);
+		const double Len = S[A];
+		double T = 0.5 * (S.X + S.Y + S.Z - Len);
+		if (Len <= 0.01) { return FVector::ZeroVector; }
+		const bool bLong = Len > T * 3.0;
+		const FVector Half = Rot.RotateVector(FVector(A == 0, A == 1, A == 2)) * (Len * 0.5);
+		const double Far = bLong ? FVector::Dist(FMath::ClosestPointOnSegment(Eye, At - Half, At + Half), Eye) : FVector::Dist(At, Eye);
+		T = bLong ? FMath::Clamp(T * 0.6, 0.0014 * Far, FMath::Max(0.0015 * Far, 0.35 + 0.0062 * Far)) : FMath::Min(T, 0.5 + 0.024 * Far);
+		FVector Out(T * Swell);
+		Out[A] = FMath::Max(Len, T) + T * (Swell - 1.0);
+		return Out;
+	}
 }
 
 AEyeTerraFX* AEyeTerraFX::Get(const UObject* WorldContext)
@@ -99,6 +130,9 @@ void AEyeTerraFX::Spawn(const FEyeParticle& P, bool bGlow)
 		GlowISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraGlowParticle")));
 		InitPool(Solid, SolidISM, MaxSolid);
 		InitPool(Glow, GlowISM, MaxGlow);
+		HaloISM->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
+		HaloISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraBagliore")));
+		InitPool(HaloPool, HaloISM, MaxGlow);
 		HazeISM->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
 		HazeISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraSmoke")));
 		InitPool(HazePool, HazeISM, MaxHaze);
@@ -121,7 +155,10 @@ void AEyeTerraFX::Spawn(const FEyeParticle& P, bool bGlow)
 	}
 	else if (bGlow)
 	{
-		SpawnIn(Glow, GlowISM, P);
+		// le lastre (i pezzi degli scudi) restano corpi pieni; tutto quello che brilla davvero e' luce
+		if (EyeHalo::Flat(P.Size)) { SpawnIn(Glow, GlowISM, P); }
+		else if (P.Emissive >= 2.f) { SpawnIn(HaloPool, HaloISM, P); }
+		else { SpawnIn(DropPool, DropISM, P); }   // l'acido: gocce tonde, non dadini
 	}
 	else
 	{
@@ -150,8 +187,10 @@ void AEyeTerraFX::SpawnIn(FPool& Pool, UInstancedStaticMeshComponent* ISM, const
 	Pool.Dirty[Slot] = 1;
 	if (Pool.Sent.IsValidIndex(Slot)) { Pool.Sent[Slot] = 1; }
 	Q.MaxLife = FMath::Max(0.01f, P.Life);
-	const float Data[4] = { P.Color.R, P.Color.G, P.Color.B, P.Emissive };
-	ISM->SetCustomData(Slot, MakeArrayView(Data, 4), false);
+	// il quinto numero lo legge solo la luce: chi corre ha la testa accesa e la coda che si spegne
+	const bool bTail = (P.Flags & EyeFX::AlignVel) || ((P.Flags & EyeFX::Fade) == 0 && P.Size.X > P.Size.Y * 4.f && P.Vel.SizeSquared() > 1.0e6f);
+	const float Data[5] = { P.Color.R, P.Color.G, P.Color.B, P.Emissive, bTail ? 1.f : 0.f };
+	ISM->SetCustomData(Slot, MakeArrayView(Data, ISM == HaloISM ? 5 : 4), false);
 	Pool.bCustomDirty = true;
 }
 
@@ -211,7 +250,7 @@ void AEyeTerraFX::UpdatePool(FPool& Pool, UInstancedStaticMeshComponent* ISM, fl
 			{
 				float S = 1.f;
 				if (P.Life < 2.f) { S = P.Life / 2.f; }
-				Pool.Xf[i] = FTransform(P.Rot, P.Pos, P.Size * (S / 100.f));
+				Pool.Xf[i] = FTransform(P.Rot, P.Pos, ISM == HaloISM ? EyeHalo::Box(P.Size * S, P.Pos, P.Rot, AshCenter) / 100.f : P.Size * (S / 100.f));
 				continue;
 			}
 		}
@@ -279,7 +318,7 @@ void AEyeTerraFX::UpdatePool(FPool& Pool, UInstancedStaticMeshComponent* ISM, fl
 						P.Rot = FRotator(0.f, R.Yaw, 0.f).Quaternion();
 						const float Floor = (NV.Z + 1) * EyeTerra::VoxelSize;
 						P.Pos.Z = Floor + P.Size.Z * 0.5f;
-						Pool.Xf[i] = FTransform(P.Rot, P.Pos, P.Size / 100.f);
+						Pool.Xf[i] = FTransform(P.Rot, P.Pos, (ISM == HaloISM ? EyeHalo::Box(P.Size, P.Pos, P.Rot, AshCenter) : P.Size) / 100.f);
 						continue;
 					}
 				}
@@ -340,11 +379,12 @@ void AEyeTerraFX::UpdatePool(FPool& Pool, UInstancedStaticMeshComponent* ISM, fl
 		if (!(P.Flags & EyeFX::Haze) && P.Flags != Fade && Scale.X < 80.f) { Scale *= FMath::SmoothStep(20.f, 150.f, (float)FVector::Dist(P.Pos, AshCenter)); }
 		// un pezzo acceso (la testa di una cannonata, i lapilli attorno a una lancia) che ti passa accanto era un cubo bianco grande mezzo schermo:
 		// quello che brilla resta una scintilla, a qualunque distanza (i raggi, Flags == Fade, si regolano da soli in Beam e Lance)
-		if (ISM == GlowISM && P.Flags != Fade)
+		if (ISM == GlowISM && P.Flags != Fade)   // (qui restano solo le lastre: la luce vera la regola EyeHalo::Box)
 		{
 			const float Thick = FMath::Max(Scale.Y, Scale.Z), Most = 0.6f + 0.026f * (float)FVector::Dist(P.Pos, AshCenter);
 			if (Thick > Most) { Scale *= Most / Thick; }
 		}
+		if (ISM == HaloISM) { Scale = EyeHalo::Box(Scale, P.Pos, P.Rot, AshCenter); }
 		Pool.Xf[i] = FTransform(P.Rot, P.Pos, Scale / 100.f);
 	}
 	// alla scheda video vanno solo i pezzi cambiati (prima 7500 si rifacevano da capo a ogni fotogramma)
@@ -491,6 +531,9 @@ void AEyeTerraFX::Tick(float DeltaSeconds)
 	AEyeVoxelWorld* World = AEyeVoxelWorld::Get(this);
 	UpdatePool(Solid, SolidISM, Dt, World, AliveSolid);
 	UpdatePool(Glow, GlowISM, Dt, World, AliveGlow);
+	int32 AliveHalo = 0;
+	UpdatePool(HaloPool, HaloISM, Dt, World, AliveHalo);
+	AliveGlow += AliveHalo;
 	int32 AliveHaze = 0;
 	UpdatePool(HazePool, HazeISM, Dt, World, AliveHaze);
 	int32 AliveDrop = 0;

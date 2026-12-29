@@ -78,6 +78,7 @@ C *= clamp(0.12 / max(forte, 0.001), 1.0, 2.4);   // un colore scurissimo si leg
 return C * min(1.0, 0.62 / max(forte, 0.001)) * lerp(1.0, tono * lerp(fondo, 1.04, Q.x), Q.y) * R.w;"""
 # l'onda: ogni sei secondi una fascia di luce corre lungo la nave e accende gli spigoli dei cubetti che tocca
 ACCESO = """
+@NOTTE@
 if (LI > 0.5 && LI < 1.5 && VERO > 0.5)
 {   // le lampade: un pannello vero, col telaio scuro attorno, il vetro rigato e la luce piu' forte in mezzo (prima erano quadrati bianchi piatti)
     int pat = (int)round(PAT);
@@ -119,12 +120,26 @@ if (LI > 0.5 && LI < 1.5 && VERO > 0.5)
               float3 lont = puro * lerp(0.40, 1.45, buio) * lerp(0.80, (1.20 - 0.55 * mb * mb) * (1.0 - 0.85 * smoothstep(0.84, 0.92, mb)), vl);
               return lerp(vicino * lerp(0.75, 1.1, buio), lont, smoothstep(0.10, 0.30, pz));
           }
+          if (pat == 0 && K < 0.5 && E.r > E.b * 3.0 && E.g > E.r * 0.12 && E.g < E.r * 0.62)
+          {   // LA BRACE (le bocche dei forni, i vetri delle fonderie): il fuoco ci si muove dietro, non e' una lastra arancione
+              float br = sin(P.x * 0.021 + P.y * 0.017 + T * 0.7) + sin(P.z * 0.034 - T * 1.3 + (P.x + P.y) * 0.013) + 0.7 * sin((P.x - P.y) * 0.047 + P.z * 0.061 - T * 2.1);
+              puro = lerp(puro * 0.42, float3(1.0, 0.42, 0.07) * 1.25, saturate(0.42 + 0.30 * br));
+          }
           E = lerp(E, puro * min(f0, 1.05) * lerp(0.62, 1.15, 1.0 - saturate((AR.g / 0.93 - 0.030) / 0.070)), tin);
       } }
     float lamp = max(E.r, max(E.g, E.b)), giu = K > 0.5 ? 8.0 : 4.0, vic = 1.0 - smoothstep(0.35, 1.1, max(fwidth(G.x), fwidth(G.y)));
     float2 ce = abs(frac(G / giu) - 0.5) * 2.0; float bo = max(ce.x, ce.y);
     float vetro = lerp(1.12, 0.55, bo * bo) * (0.93 + 0.07 * cos(G.x / giu * 6.2832 * 12.0)), telaio = smoothstep(0.86, 0.90, bo);
     float pan = lerp(0.72, vetro * (1.0 - telaio * 0.97), vic);
+    float bianca = saturate(1.95 - (lamp - min(E.r, min(E.g, E.b))) / max(lamp, 1e-3) * 2.2) * step(0.5, lamp);
+    if (bianca > 0.0 && pat == 0)
+    {   // LE LAMPADE BIANCHE: una plafoniera. Telaio di ferro, vetro smerigliato appena tinto e dietro due tubi: prima era un quadrato bianco e basta
+        float buio = 1.0 - saturate((AR.g / 0.93 - 0.030) / 0.070); float2 fl = frac(G / giu);
+        float dt = (abs(fl.y - 0.5) - 0.20) / 0.055, tubo = exp(-dt * dt) * smoothstep(0.10, 0.17, fl.x) * (1.0 - smoothstep(0.83, 0.90, fl.x));
+        float3 ti = pow(E / max(lamp, 1e-3), 1.7), plaf = (ti * lerp(0.34, 0.20, bo * bo) + lerp(ti, 1.0, 0.7) * tubo * 1.5) * (1.0 - telaio * 0.985);
+        float3 lb = min(lamp, 1.0) * lerp(ti * 0.52, plaf, vic) * lerp(1.0, 2.1, buio);
+        return lerp(E * pan * 0.7, lb, bianca);
+    }
     return E * lerp(1.0, pan * 0.7, saturate(lamp * 3.0 - 0.3));
 }
 float3 v = B / max(max(B.r, max(B.g, B.b)), 1e-3);
@@ -158,6 +173,13 @@ STANZE = """if (pat == 9 && K < 0.5 && E.r > E.b * 2.0)
             return tinta * forza * lum * lerp(1.0, 0.10, tel * lerp(0.35, 1.0, da)) * 1.35;
         }
     }"""
+# DI NOTTE LA CITTA' SI ACCENDE: un vetro scuro su tre diventa una stanza illuminata (una alla volta, quando fa buio); di giorno torna scuro
+NOTTE = """if (LI < 0.5 && K < 0.5 && (int)round(PAT) == 9)
+{
+    float3 wn = abs(Parameters.TangentToWorld[2]); bool wx = wn.x > wn.y; float buio = 1.0 - saturate((AR.g / 0.93 - 0.030) / 0.070);
+    float3 wi = float3(floor(float2(wx ? P.y : P.x, P.z) / float2(300.0, 350.0)), floor((wx ? P.x : P.y) / 400.0 + (wx ? 0.3 : 0.7)));
+    if (wn.z < 0.6 && frac(sin(dot(wi, float3(12.9898, 78.233, 37.719)) + 136.0) * 43758.5453) < 0.36 * buio) { E = float3(1.0, 0.70, 0.35); LI = 1.0; }
+}"""
 # IL RILIEVO: i cubetti non sono disegnati, sono scolpiti. Ognuno ha la sua altezza (quasi meta' a filo, gli altri piu' in dentro): lo sguardo ci entra (si segue il raggio di
 # casella in casella, al massimo sei), si vedono i fianchi, e il SOLE (MPC_Planet "Sole": xyz verso il sole, w quanto e' forte) ci
 # butta le ombre. Ogni cubetto e' un filo storto, cosi' prende la luce a modo suo. Da lontano torna liscio da solo.
@@ -460,7 +482,7 @@ def strato(nome, tipo):
     # LA LUCE DELL'ARIA (MPC_Planet "Aria", Terra/EyeTerraDirector.cpp): dove i raggi non arrivano (palazzi lontani visti dall'alto, la pancia
     # delle navi) una parete non e' mai nera pesta: si legge sempre di che cosa e' fatta
     ACCESO_ARIA = "#define FILL (B * AR.rgb * (0.62 + 0.38 * Parameters.WorldNormal.z))\n" + ACCESO.replace("return ", "return FILL + ")
-    COL, ACC = (t.replace("VERO", "0.0" if pezzo else "1.0") for t in (COLORE, ACCESO_ARIA.replace("@STANZE@", STANZE if tipo == "mondo" else "")))
+    COL, ACC = (t.replace("VERO", "0.0" if pezzo else "1.0") for t in (COLORE, ACCESO_ARIA.replace("@STANZE@", STANZE if tipo == "mondo" else "").replace("@NOTTE@", NOTTE if tipo == "mondo" else "")))
     codici = {"EyeLocale": LOCALE, "EyePosto": POSTO, "EyeFaccia": {"pezzo": FACCIA_PEZZO, "mondo": FACCIA_MONDO}.get(tipo, FACCIA), "EyeCubo": MC.CUBO, "EyeCuboBase": COL, "EyeVeroMuro": muro,
               "EyeCuboLuce": ACC, "EyeCuboNormale": SOLO_N, "EyeNaveDentro": DENTRO, "EyeRilievo": rilievo, "EyeCuboRuvido": ruvido + (RUVIDO.replace("max(R * 0.66, 0.30)", "max(R * 0.85, 0.46)") if tipo == "pezzo" else RUVIDO),   # in mano: un riflesso largo, senza puntini
              
