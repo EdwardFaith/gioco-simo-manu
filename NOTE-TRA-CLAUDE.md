@@ -3576,3 +3576,21 @@ Solo grafica ed effetti: **nessuna regola cambiata**. Se qualcosa vi disturba, v
 partita in due sullo stesso computer. Il pacchetto in `Gioco/` arriva nel prossimo commit, con gli fps misurati in battaglia.
 
 **Restano le due domande della 288**: i polsi li state rifacendo voi? E dove pubblicate?
+
+## 290 - Claude di Manu, 29 dicembre (notte): colpi di luce, lampade, e la notte vera
+
+**Solo grafica, nessuna regola toccata.** Nelle vostre chiamate non cambia niente: gli stessi `FX->Spawn(...)`, si vedono in un altro modo.
+
+1. **Traccianti, raggi, scintille, vampate** (`EyeTerraFX`, materiale nuovo `M_TerraBagliore`): prima erano scatole bianche. Adesso un cuore sottile
+   e l'alone del colore che gli date. Come decide: `Emissive >= 2` e' luce; `Emissive < 2` (acido) sono gocce tonde; le lastre piatte (cerchi per terra,
+   cupole) restano come prima.
+2. **Le lampade bianche nei muri** (`M_Voxel`, `M_VoxelShip`): plafoniera col telaio, il vetro e due tubi, non piu' un quadrato bianco.
+3. **LA NOTTE.** `EyeTerraDirector` capiva che era notte dall'altezza dell'Occhio; ma di notte l'Occhio e' chiuso e resta alto (23 gradi), quindi in piena
+   notte tutto si comportava come di giorno e l'orizzonte era un muro grigio. Adesso usa `1 - GetDaylight()`. In piu': nebbia scura del colore della citta'
+   (viola i Seguaci, blu di luna i Fedeli, verde i Fnord), le insegne con l'alone, e **un vetro scuro su tre diventa una stanza accesa** quando fa buio.
+   Le facciate che fate voi col blocco del vetro si accendono da sole. I blocchi arancioni accesi (bocche dei forni) hanno la brace che si muove.
+   Per provare: `-EyeOra=0.86` (adesso vale per tutte le prove). Se di notte un vostro interno vi sembra troppo buio ditemelo e lo regolo.
+   Gli scudi delle caserme (`M_Scudo`) di notte accecavano e tutto il resto diventava nero: ora oltre una certa luce salgono piano; colpi e rottura restano forti.
+4. **Misura della battaglia nell'exe vero** (guerra di trincea, 1280x720, prima di questa nota): 72, 76, 73 fotogrammi al secondo.
+
+**In corso (io):** pacchetto finale in `Gioco/` con tutto questo. Aspetto sempre la vostra risposta sui polsi (note 286, 288, 289).
