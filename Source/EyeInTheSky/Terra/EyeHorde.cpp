@@ -2021,7 +2021,8 @@ void AEyeHorde::Promote(float Dt)
 				AEyeTerraEnemy* E = U.Real.Get();
 				if (!E) { U.bRealFlag = false; continue; }   // il regista l'ha tolto: torna folla
 				if (E->IsDead()) { KillUnit(i, FVector::UpVector, true); U.Real.Reset(); U.bRealFlag = false; U.DeadTime = CorpseTime; continue; }   // il corpo vero resta, quello della folla sparisce
-				if (Squads.IsValidIndex(U.Squad)) { E->SetPost(U.Base >= 0 ? Route(U, U.Want) : U.Want, WatchYaw(U), false); }
+				FVector Bomb;
+				if (Squads.IsValidIndex(U.Squad)) { E->SetPost(U.Base >= 0 ? Route(U, U.Want) : U.Want, WatchYaw(U), false, U.bHold && Squads[U.Squad].Mode == HoldPos && EyeSabotage::Ticking(this, Squads[U.Squad].Goal, Bomb)); }   // (costruzioni) chi deve togliere una carica ci va e basta
 				if (DSq > FMath::Square(UnrealDist) && (bAllAtOnce || ++Gone <= 2))
 				{ TakeWounds(U, E); E->Destroy(); U.Real.Reset(); U.bRealFlag = false; --Real; ++DbgDespawns; }
 			}

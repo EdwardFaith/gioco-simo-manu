@@ -169,7 +169,7 @@ namespace EyeHalls
 				{
 					const float E = FMath::Square((y + 0.5f) / W) + FMath::Square((z + 0.5f) / T);
 					if (E < 1.f) { Set(x, y, z, 0); }
-					else if (x >= Xf - 1 && E < 1.75f) { Set(x, y, z, x > Xf ? (uint8)FleshRed : Meat(x, y, z)); }   // il labbro
+					else if (x >= Xf - 1 && E < 1.75f) { Set(x, y, z, x >= Xf ? (uint8)HiddenHull : Meat(x, y, z)); }   // il labbro (si vede quello scolpito di EyeHallDress: i blocchi lo bucavano)
 				}
 				// i denti: pendono, ma sotto ci si passa in piedi
 				for (int32 y = -D.Door; y < D.Door; ++y)
@@ -182,8 +182,6 @@ namespace EyeHalls
 				{
 					Line(FVector3f(D.Xf, S * 7.8f * Km, 0.f), FVector3f(D.H - 0.6f, S * 7.9f * Km, 5.f), 0.8f, 0.7f, HiddenHull);   // (si vedono le mandibole della veste)
 					Line(FVector3f(D.H - 0.6f, S * 7.9f * Km, 5.f), FVector3f(D.H + 0.6f, S * 5.4f * Km, 9.f), 0.7f, 0.45f, HiddenHull);
-					// gli occhi, sopra la bocca
-					for (int32 i = 0; i < 3; ++i) { const int32 Y = Side(S, 1 + 2 * i), Z = 11 - i; for (int32 x = D.H; x > 0; --x) { if (P.Get(x, Y, Z) != 0) { Set(x, Y, Z, EggGlow); Set(x, Y, Z - 1, EggGlow); break; } } }
 				}
 			}
 
@@ -214,7 +212,7 @@ namespace EyeHalls
 				for (int32 i = 0; i < Z; ++i) for (int32 S : { -1, 1 }) for (int32 k = 0; k < 3; ++k)
 				{
 					const int32 x = D.X2 - Z + i, y = Side(S, D.Ramp + k);
-					for (int32 z = FMath::Max(0, i - 3); z <= i; ++z) { if (Inside(x, y, z)) { Set(x, y, z, z == i ? (uint8)Chitin : Meat(x, y, z)); } }
+					for (int32 z = FMath::Max(0, i - 1); z <= i; ++z) { if (Inside(x, y, z)) { Set(x, y, z, HiddenHull); } }   // (si vede VN_Rampa)
 				}
 				for (int32 S : { -1, 1 }) { const float A = S * D.Ramp, B = S * (D.Ramp + 3.f); Taken.Add({ FBox2f(FVector2f(D.X2 - Z - 3.f, FMath::Min(A, B)), FVector2f(D.X2 + 3.5f, FMath::Max(A, B))), 0, Z + 5 }); }
 				Taken.Add({ FBox2f(FVector2f((float)D.X2, (float)-D.H), FVector2f(D.X2 + 3.5f, (float)D.H)), Z, Z + 5 });   // in cima alle rampe si passa

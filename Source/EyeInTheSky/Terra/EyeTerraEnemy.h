@@ -175,7 +175,7 @@ public:
 	 *  sparando (l'assalto): arrivato, tiene la posizione. Yaw = dove guarda quando non ha nessuno da colpire. */
 	int32 DebugModels() const { TArray<USceneComponent*> All; if (GetRootComponent()) { GetRootComponent()->GetChildrenComponents(true, All); } int32 N = 0; for (USceneComponent* C : All) { N += (C && C->ComponentHasTag(TEXT("EyeModel")) && C->IsVisible()) ? 1 : 0; } return N; }
 	void DebugTearArm() { for (int32 i = 0; i < Parts.Num(); ++i) { if (Parts[i].Name == TEXT("arm_l")) { Detach(i, FVector(0, -1, 0.3f), 300.f); return; } } }
-	void SetPost(const FVector& InPost, float InYaw, bool bInHold) { Post = InPost; PostYaw = InYaw; bPost = true; bHoldPost = bInHold; bHomeSet = false; }
+	void SetPost(const FVector& InPost, float InYaw, bool bInHold, bool bUrgent = false) { Post = InPost; PostYaw = InYaw; bPost = true; bHoldPost = bInHold; bHomeSet = false; bUrgentPost = bUrgent; }   // bUrgent (costruzioni): ci va anche se vede un nemico (una carica da togliere), e spara andando
 	void ClearPost() { bPost = false; }
 	bool HasPost() const { return bPost; }
 	bool IsHoldingPost() const { return bPost && bHoldPost; }
@@ -335,6 +335,7 @@ private:
 	float PostYaw = 0.f;
 	bool bPost = false;
 	bool bHoldPost = false;
+	bool bUrgentPost = false;
 	/** Muove verso il posto al fronte (alla fine di Think). */
 	void ThinkPost(float Dt, const FVector& Me, AActor* T, bool bSee);
 

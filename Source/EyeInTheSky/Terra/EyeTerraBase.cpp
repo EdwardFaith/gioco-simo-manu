@@ -976,8 +976,9 @@ bool AEyeTerraBase::GetRespawnSpot(FVector& OutPos, float& OutYaw) const
 	FVector Cab;
 	FRotator Look;
 	if (ShipStage < ShipStages || bWrecking || bLastLandWreck || ShipHull <= 0.f || !GetShipCabin(Cab, Look)) { return false; }
-	// come alzarsi dal timone: un passo verso poppa, dentro la nave (in volo la nave ti porta con se')
-	OutPos = FlyPoint(Cab + FVector(-ShipDirX * 2.5f * VoxelSize, 0.f, 4.f));
+	// come alzarsi dal timone: due passi verso poppa, dentro la nave (in volo la nave ti porta con se')
+	// (Claude di Manu) erano 125 cm: ti svegliavi col naso contro lo schienale; da qui si vede tutta la plancia
+	OutPos = FlyPoint(Cab + FVector(-ShipDirX * 4.4f * VoxelSize, 0.f, 4.f));
 	OutYaw = Look.Yaw + (bFlying ? ShipYaw : 0.f);
 	return true;
 }
@@ -3812,9 +3813,12 @@ void AEyeTerraBase::NaveFotoTest()
 	// (Claude di Manu) la navetta a cubetti: dall'hangar (foto), poi parte dal portellone (foto da dietro)
 	else if (Ph == 14 && Time > 60.f) { LookFrom(ShipLocal(FVector(23.f, 2.5f, 2.f)) + FVector(0, 0, 100.f), ShipLocal(FVector(18.f, 10.f, 4.f))); ++Ph; }
 	else if (Ph == 15 && Time > 60.5f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_navetta"), F), true, false); ++Ph; }
-	else if (Ph == 16 && Time > 61.f) { Me->Teleport(ShipLocal(FVector(18.f, 2.5f, 2.05f))); AEyeWingShip::LaunchFromHangar(Me); ++Ph; }
-	else if (Ph == 17 && Time > 66.f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_partenza"), F), true, false); ++Ph; }
-	else if (Ph == 18 && Time > 67.f) { FPlatformMisc::RequestExit(false); ++Ph; }
+	// (Claude di Manu) dove ci si risveglia a bordo dopo la morte: il posto del pilota visto da dietro
+	else if (Ph == 16 && Time > 61.f) { FVector Spot; float SY = 0.f; if (GetRespawnSpot(Spot, SY)) { Me->Teleport(Spot); Me->SetView(SY, 0.f); } ++Ph; }
+	else if (Ph == 17 && Time > 63.f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_risveglio"), F), true, false); ++Ph; }
+	else if (Ph == 18 && Time > 64.f) { Me->Teleport(ShipLocal(FVector(18.f, 2.5f, 2.05f))); AEyeWingShip::LaunchFromHangar(Me); ++Ph; }
+	else if (Ph == 19 && Time > 69.f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeNave_%d_partenza"), F), true, false); ++Ph; }
+	else if (Ph == 20 && Time > 70.f) { FPlatformMisc::RequestExit(false); ++Ph; }
 }
 
 // (Claude di Manu) -EyeNavettaTest: dentro l'hangar si cammina contro la navetta da quattro lati, a terra e poi in volo. Non ci si entra.

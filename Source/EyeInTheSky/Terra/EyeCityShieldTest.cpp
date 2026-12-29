@@ -63,6 +63,9 @@ void AEyeWar::CoreTest(float Dt, AEyeSurvivor* Me)
 	const EyeCityShield::FDome Dome = EyeCityShield::Shape(this, City);
 	const FVector Rim = CI.Center() + Out * Dome.R;   // il bordo della cupola, dalla parte del nucleo
 	auto Ground = [&](const FVector& P) { FVector Q = P; Q.Z = W->GroundZ(P); return Q; };
+	// (costruzioni) spostandosi di lato il bordo e' curvo: il punto a 'Far' dalla cupola si cerca lungo il raggio, se no si parte trenta metri piu' in la'
+	auto LaneDir = [&](float Of) { return (Out * Dome.R + Perp * Of).GetSafeNormal2D(); };
+	auto Lane = [&](float Of, float Far) { return CI.Center() + LaneDir(Of) * (Dome.R + Far); };
 	// per la prova niente giganti di guardia, e la citta' non resta tagliata fuori
 	if (Step < 90) { for (TActorIterator<AEyeGiant> It(GetWorld()); It; ++It) { It->Destroy(); } S.Cut[City] = 0; }
 	// un tratto libero di fianco al nucleo: dal largo fin dentro la cupola, senza muri ne' salti
@@ -79,7 +82,7 @@ void AEyeWar::CoreTest(float Dt, AEyeSurvivor* Me)
 			float Worst = 0.f, Last = 0.f;
 			for (int32 i = 0; i <= 24; ++i)
 			{
-				const FVector P = Rim + Out * (2100.f - i * 100.f) + Perp * Of;
+				const FVector P = Lane(Of, 2100.f - i * 100.f);
 				const float Z = W->GroundZ(P);
 				if (i) { Worst = FMath::Max(Worst, FMath::Abs(Z - Last)); }
 				if (W->IsSolid(AEyeVoxelWorld::ToVoxel(FVector(P.X, P.Y, Z + 130.f))) || W->IsSolid(AEyeVoxelWorld::ToVoxel(FVector(P.X, P.Y, Z + 230.f)))) { Worst = FMath::Max(Worst, 999.f); }
@@ -122,8 +125,8 @@ void AEyeWar::CoreTest(float Dt, AEyeSurvivor* Me)
 		// UN MEZZO VERO: una jeep a tavoletta contro la cupola, di fianco al nucleo
 		if (ST > 2.f)
 		{
-			From = Ground(Rim + Out * 1900.f + Perp * Side);
-			Car = AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Jeep, From + FVector(0.f, 0.f, 20.f), (-Out).Rotation().Yaw);
+			From = Ground(Lane(Side, 1900.f));
+			Car = AEyeVehicle::Spawn(GetWorld(), EEyeVehicleKind::Jeep, From + FVector(0.f, 0.f, 20.f), (-LaneDir(Side)).Rotation().Yaw);
 			if (Car.IsValid()) { Car->SetFactionLook(F); Me->Teleport(From + Perp * 300.f + FVector(0.f, 0.f, 60.f)); }
 			MinD = 9.f;
 			Next(3);
@@ -154,15 +157,15 @@ void AEyeWar::CoreTest(float Dt, AEyeSurvivor* Me)
 		}
 		break;
 	case 4:   // A PIEDI si passa
-		if (At(0.3f)) { Me->Teleport(Ground(Rim + Out * 900.f + Perp * Side) + FVector(0.f, 0.f, 60.f)); }
+		if (At(0.3f)) { Me->Teleport(Ground(Lane(Side, 900.f)) + FVector(0.f, 0.f, 60.f)); }
 		if (At(0.6f)) { Say(EyeCityShield::Depth(Dome, Me->GetActorLocation()) > 1.0, TEXT("a piedi, parto da fuori")); }
-		if (ST > 0.5f) { Look(CI.Center() + Perp * Side + FVector(0.f, 0.f, 300.f)); }
+		if (ST > 0.5f) { Look(CI.Center() + FVector(0.f, 0.f, 300.f)); }
 		if (At(0.8f)) { Key(EKeys::W, true); }
 		if (At(2.f)) { Shot(TEXT("a_piedi")); }
 		if (ST > 8.f)
 		{
 			Key(EKeys::W, false);
-			if (EyeCityShield::Depth(Dome, Me->GetActorLocation()) >= 1.0) { UE_LOG(LogTemp, Display, TEXT("EyeNucleo: a piedi ha fatto %.0f m"), FVector::Dist2D(Me->GetActorLocation(), Rim + Out * 900.f + Perp * Side) / 100.f); }
+			if (EyeCityShield::Depth(Dome, Me->GetActorLocation()) >= 1.0) { UE_LOG(LogTemp, Display, TEXT("EyeNucleo: a piedi ha fatto %.0f m"), FVector::Dist2D(Me->GetActorLocation(), Lane(Side, 900.f)) / 100.f); }
 			Say(EyeCityShield::Depth(Dome, Me->GetActorLocation()) < 1.0, TEXT("a piedi si entra"));
 			// LA NAVETTA: giu' in picchiata dentro la citta'
 			if (AEyeWingShip* Wg = AEyeWingShip::DebugCall(Me, CI.Center() + Out * (Dome.R + 14000.f) + FVector(0.f, 0.f, Dome.H * 0.6f)))

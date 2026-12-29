@@ -215,10 +215,39 @@ def Zanna():
     return p
 
 
+def Labbro():
+    """Il secondo labbro, solo per il nido grande: sta fra la bocca (che non cresce) e la fronte (che cresce). Carne scura a pieghe fitte, ghiandole accese, bava."""
+    p = Pezzo(); A = np.linspace(-.02, PI + .02, 170); n = 30; Q = np.linspace(0, 2 * PI, n); AA, QQ = np.meshgrid(A, Q, indexing='ij'); k = 1.345; d = np.stack([0 * AA, np.cos(AA) * 375, np.sin(AA) * 225], -1); d /= np.linalg.norm(d, axis=-1, keepdims=True)
+    P = np.stack([0 * AA, 225 * k * np.cos(AA), 375 * k * np.sin(AA)], -1); pg = np.abs(np.sin(AA * 29 + 1.3 * rum(P, .014, 4))); rr = 57 * (1 + .13 * pg ** .6 + .14 * rum(P, .012, 7)); N = d * np.cos(QQ)[..., None] + V(1, 0, 0) * np.sin(QQ)[..., None]; P2 = P + V(-8, 0, 0) + N * V(1.0, 1, 1) * rr[..., None]
+    v = cresta(P2, .04, 5); col = mix(C_CARNE * .55, V(.115, .040, .034), np.clip(v, 0, 1) ** 2) * (1 - .65 * np.exp(-(pg / .20) ** 2))[..., None]; pelle2(p, P2, N, 4 * np.clip(v, 0, 1) ** 2 + 2.2 * rum(P2, .09, 3), col, None, .5, .30, 0)
+    for i in range(9):   # le ghiandole, affondate nelle pieghe
+        a = PI * (i + .5) / 9 + .05 * math.sin(i * 5); c = V(40, 225 * k * math.cos(a), 375 * k * math.sin(a)); r = 15 + 5 * (i % 3 == 1); ball(p, BRUNA, c, (16, r * 1.4, r * 1.35), seg=20, ring=12); ball(p, MEMB, c + V(7, 0, 0), (14, r * .92, r * .92), seg=22, ring=14)
+    r = np.random.RandomState(4)
+    for i in range(8):
+        a = r.uniform(.8, PI - .8); L = r.uniform(16, 40); c = V(r.uniform(6, 40), 225 * (k - .11) * math.cos(a), 375 * (k - .13) * math.sin(a)); loft(p, PALLIDA, spline([c + V(0, 0, 12), c - V(0, 0, 8 + L * .25), c - V(0, 0, 8 + L * .82), c - V(0, 0, 8 + L)], 16), np.stack([np.interp(np.linspace(0, 1, 16), [0, .3, .5, .85, .94, 1], [13, 7, 2.2, 1.3, 3.0, .5])] * 2, 1), (1, 0, 0), 10)
+    return p
+
+
+def Rampa():
+    """La salita al soppalco: otto gradini da 50, larga 150. x 0 y 0 z 0 = il piede; i blocchi veri (invisibili) hanno la faccia di sopra a z = 50, 100 ... 400."""
+    p = Pezzo(); n = 90; t = np.linspace(0, 1, n); X = -26 + 440 * t; Zs = X - 12
+    loft(p, CARNE, np.stack([X, 0 * t, np.maximum(-14, Zs - 26 + 6 * np.sin(t * 9))], 1), np.stack([64 + 5 * np.sin(t * 31) + 10 * np.exp(-t * 9), 34 + 5 * np.sin(t * 24 + 1)], 1), (0, 1, 0), 30, 2.5)   # la lingua che regge tutto
+    for s in SY:
+        q = spline([(-60, s * 82, 4), (-10, s * 72, 14), (90, s * 68, 82), (210, s * 71, 196), (320, s * 68, 316), (402, s * 74, 402)], n); tube(p, CARNE, q, 17, 14, seg=16, n=130, ridges=40, depth=.12)
+        for i in range(3): a = .5 + .5 * i; tube(p, CARNE, [(-8, s * 66, 14), (-40 - 14 * i, s * (84 + 9 * i), 10), (-74 - 10 * math.cos(a) * 3, s * (104 + 20 * i), 3)], 11, 2.5, seg=10, n=18, ridges=6)   # radici sul pavimento
+        for i in range(4): x = 70 + 92 * i; tube(p, GOLA, [(x, s * 60, x - 26), (x + 20, s * 86, x - 30 + 8 * i), (x + 58, s * 80, x + 16), (x + 92, s * 58, x + 58)], 5.5, 3.5, seg=8, n=20, ridges=4)
+    for i in range(8):   # i gradini: cartilagini piatte, consumate in mezzo, coi bordi d'osso
+        y = np.linspace(-78, 78, 40); b = 1 - (y / 78) ** 2; zt = (i + 1) * 50; P = np.stack([(i + .5) * 50 + 2.5 * np.sin(y * .05 + i * 1.7) - 5 * (1 - b), y, zt - 9 - 1.6 * b + .8 * np.sin(y * .21 + i)], 1); loft(p, BRUNA, P, np.stack([25 + 1.4 * np.sin(y * .33 + i), 9 + 0 * y], 1), (1, 0, 0), 22, 3.4)
+        tube(p, PALLIDA, [(i * 50 - 1 - 3 * math.cos(yy * .02), yy, zt - 9 - 1.5 * math.cos(yy * .02)) for yy in (-76, -40, 0, 40, 76)], 8.5, 8.5, seg=9, n=30, ridges=12, depth=.10)   # l'orlo davanti, dove si mette il piede
+        for s in SY: loft(p, OSSO, [((i + .5) * 50 + 4, s * 74, zt - 8), ((i + .5) * 50 + 12, s * 94, zt + 6), ((i + .5) * 50 + 24, s * (100 if i % 2 else 96), zt + (40 if i % 2 else 26))], [(12, 13), (8, 9), (1, 1)], (1, 0, 0), 12)
+        if i < 7: ball(p, MEMB, ((i + 1) * 50 - 6, 26 * math.sin(i * 2.3), zt + 16), (7, 12, 9), seg=16, ring=10)   # uova minute nell'alzata
+    return p
+
+
 CATALOGO = {}
 for k_ in range(ANELLI):
     for d_ in (0, 1): CATALOGO["Pelle%d%s" % (k_, "D" if d_ else "F")] = (lambda k=k_, d=d_: fuori(k, d)); CATALOGO["Carne%d%s" % (k_, "D" if d_ else "F")] = (lambda k=k_, d=d_: dentro(k, d))
-CATALOGO.update({"Faccia": Faccia, "Bocca": Bocca, "Gambo": Gambo, "Femore": lambda: Arto(False), "Tibia": lambda: Arto(True), "Ginocchio": Ginocchio, "Piede": Piede, "Aculeo": Aculeo, "Volta": Volta, **{"Fondo%d" % i: (lambda a: lambda: Fondo(*a))(a) for i, a in enumerate(((15, 17.), (19, 23.), (26, 29.), (19, 24.)))}, "Gola": Gola, "Zanna": Zanna})
+CATALOGO.update({"Faccia": Faccia, "Bocca": Bocca, "Gambo": Gambo, "Femore": lambda: Arto(False), "Tibia": lambda: Arto(True), "Ginocchio": Ginocchio, "Piede": Piede, "Aculeo": Aculeo, "Volta": Volta, **{"Fondo%d" % i: (lambda a: lambda: Fondo(*a))(a) for i, a in enumerate(((15, 17.), (19, 23.), (26, 29.), (19, 24.)))}, "Gola": Gola, "Zanna": Zanna, "Labbro": Labbro, "Rampa": Rampa})
 
 
 def verso(a, b):
@@ -226,6 +255,8 @@ def verso(a, b):
 
 
 def montato(c, out):
+    if set(c) == {"Labbro", "Rampa"}:
+        foto_di([(c["Rampa"], np.eye(3), V(0, 0, 0), (1, 1, 1))], os.path.join(out, "rampa.png"), (190, 0, 190), 900, yaw=205, pitch=16); foto_di([(c["Labbro"], np.eye(3), V(0, 0, 0), (1, 1, 1))], os.path.join(out, "labbro.png"), (0, 0, 280), 1200, yaw=14, pitch=2); return
     if set(c) == {"Gola"}: foto_di([(c["Gola"], np.eye(3), V(90, 0, 0), (1, 1, 1))], os.path.join(out, "gola.png"), (0, 0, 190), 620, yaw=158, pitch=4); return
     E = np.eye(3); L = []; M = lambda n, R=E, t=(0, 0, 0), s=(1, 1, 1): L.append((c[n], R, V(*t) * B, s)) if n in c else None; H = 19
     for k in range(ANELLI): M("Pelle%dD" % k); [(M("Pelle%dF" % k, E, (0, 0, 0), (1, s, 1)), M("Carne%dF" % k, E, (0, 0, 0), (1, s, 1))) for s in SY]; M("Carne%dD" % k)

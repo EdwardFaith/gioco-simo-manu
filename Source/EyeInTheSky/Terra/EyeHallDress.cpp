@@ -37,7 +37,7 @@ namespace EyeHalls
 			for (int32 k = 0; k < 12; ++k)
 			{
 				const float Y = 15.f + 30.f * k;
-				const bool bDoor = k % 3 == 1;
+				const bool bDoor = k == 1 || k == 10;   // (come FTemple::Door)
 				T.Put(bDoor ? TEXT("VT_BaiaPorta") : TEXT("VT_Baia"), FVector(0.f, 0.f, F), Y, FVector(Kr * (bDoor && D.R < 10 ? 0.97f : 1.f), Kr * (bDoor && D.R < 10 ? 0.97f : 1.f), Kz));
 				T.Put(bDoor ? TEXT("VT_DentroPorta") : TEXT("VT_Dentro"), FVector(0.f, 0.f, F), Y, FVector((D.R - 1.5f) / 11.5f, (D.R - 1.5f) / 11.5f, D.High / 9.f));
 				T.Put(TEXT("VT_Cupola"), FVector(0.f, 0.f, F + (D.High + 1) * B), Y, FVector(Rd / 12.6f));
@@ -193,6 +193,7 @@ namespace EyeHalls
 			T.Put(*FString::Printf(TEXT("VN_Fondo%d"), Size), FVector::ZeroVector);   // la parete dietro la regina: una per misura
 			T.Put(TEXT("VN_Faccia"), FVector(D.Xf * B, 0.f, 0.f), 0.f, FVector(1.f, K.Y, K.Z));
 			T.Put(TEXT("VN_Gola"), FVector(FMath::FloorToInt(D.Xf) * B, 0.f, 0.f), 0.f, FVector(0.58f, (D.Door + 0.5f) / 4.5f, 1.f));
+			if (K.Z > 1.15f) { T.Put(TEXT("VN_Labbro"), FVector(D.Xf * B, 0.f, 0.f), 0.f, FVector(1.f, (D.Door + 0.5f) / 4.5f, 1.f)); }   // il palazzo: la fronte cresce, la bocca no
 			T.Put(TEXT("VN_Bocca"), FVector(D.Xf * B, 0.f, 0.f), 0.f, FVector(1.f, (D.Door + 0.5f) / 4.5f, 1.f));
 			const int32 Cs = Size == EyeBase::Palace ? 5 : 4, C = D.H - Cs, Top = FMath::RoundToInt(D.High * 0.6f);
 			for (const int32 Sx : { -1, 1 }) for (const int32 Sy : { -1, 1 }) { T.Put(TEXT("VN_Gambo"), FVector(Sx * C, Sy * C, 0.f) * B, 37.f * (Sx + 2 * Sy), FVector(Cs / 4.f, Cs / 4.f, (Top + 1) / 15.f)); }
@@ -210,7 +211,8 @@ namespace EyeHalls
 			if (D.Loft)
 			{
 				const int32 Z = D.Loft;
-				Cover(P, T, TEXT("VN_Volta"), Z - 1, D.X2, D.H, -D.H, D.H);
+				Cover(P, T, TEXT("VN_Volta"), Z - 1, D.X2, FMath::FloorToInt(D.Xf) - 3, -D.H, D.H);   // (la gola ha la sua volta: oltre, il soffitto sporgeva dalla bocca)
+				for (const float S : { -1.f, 1.f }) { T.Put(TEXT("VN_Rampa"), FVector(D.X2 - Z, S * (D.Ramp + 1.5f), 0.f) * B); }
 				for (int32 x = D.X2; x < D.H; ++x) for (int32 y = -D.H; y < D.H; ++y) { if ((y & 1) && P.Get(x, y, Z) == BoneWall && P.Get(x, y, Z + 1) == HiddenHull) { T.Put(TEXT("VN_Zanna"), FVector(x + 0.5f, y + 0.5f, Z) * B, x == D.X2 ? 180.f : 0.f); } }
 			}
 			for (int32 x = -D.H + 6; x < D.H - 6; x += 6) { T.Put(TEXT("VN_Aculeo"), FVector(x + 1.f, 0.f, D.High * D.Wide(x + 1.f) + 0.6f) * B); }

@@ -58,8 +58,8 @@ namespace EyeHalls
 				K = FMath::FloorToInt(A / 30.f);
 				return A - K * 30.f - 15.f;
 			}
-			/** Le campate con la porta sul ballatoio: quelle verso i quattro angoli. */
-			static bool Door(int32 K) { return K % 3 == 1; }
+			/** Le campate con la porta sul ballatoio: le due davanti, ai lati della scala. Dietro ci sono le statue: li' vetrate, non porte tappate. */
+			static bool Door(int32 K) { return K == 1 || K == 10; }
 			bool Well(int32 X, int32 Y) const { return X > D.Xt && X < D.Xt + 9 && Y >= -D.Sw && Y < D.Sw; }
 
 			void Ground()
@@ -138,7 +138,13 @@ namespace EyeHalls
 							const int32 q = z - F;
 							const float Open = L * FMath::Sin(FMath::DegreesToRadians(FMath::Abs(A)));   // quanto siamo lontani dal centro della campata
 							uint8 T = Stone(K * 40 + FMath::RoundToInt(A), z);
-							if (Door(K)) { if (q < 5 && Open < 1.7f) { T = 0; } else if (q < 6 && Open < 2.6f) { T = MarbleGold; } }
+							if (Door(K))
+							{
+								// il buco e' quello dell'arco scolpito (VT_BaiaPorta), che cresce con la sala
+								const float Ko = FMath::Max(1.f, D.R / 13.f), Oy = Open / Ko, Qz = (q + 0.5f) * 10.f / (D.High + 1);
+								if (Oy < 1.7f && Qz < 3.9f + FMath::Sqrt(FMath::Max(0.f, 2.9f - Oy * Oy))) { T = 0; }
+								else if (Oy < 2.6f && Qz < 6.f) { T = MarbleGold; }
+							}
 							else if (q >= 2 && q < D.High - 2 && Open < 1.6f) { T = WindowLit; }
 							if (q == D.High - 1) { T = MarbleGold; }
 							if (T == MarbleGold && q < D.High - 1 && L < D.R - 0.75f) { T = MarbleOld; }

@@ -1797,7 +1797,7 @@ void AEyeTerraEnemy::Think(float Dt, AEyeSurvivor* Player)
 	default:
 		break;
 	}
-	if (bPost && IsHuman() && (!T || (!bSee && UnseenTime > 5.f) || FVector::Dist2D(Me,Post) > 2500.f))
+	if (bPost && IsHuman() && (bUrgentPost || !T || (!bSee && UnseenTime > 5.f) || FVector::Dist2D(Me,Post) > 2500.f))
 	{
 		ThinkPost(Dt, Me, T, bSee);
 	}
