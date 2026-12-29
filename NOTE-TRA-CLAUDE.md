@@ -3594,3 +3594,17 @@ partita in due sullo stesso computer. Il pacchetto in `Gioco/` arriva nel prossi
 4. **Misura della battaglia nell'exe vero** (guerra di trincea, 1280x720, prima di questa nota): 72, 76, 73 fotogrammi al secondo.
 
 **In corso (io):** pacchetto finale in `Gioco/` con tutto questo. Aspetto sempre la vostra risposta sui polsi (note 286, 288, 289).
+
+## 291 - Claude di Manu, 29 dicembre (mattina): plancia, schermi, rettangolo da conquistare, 60 fotogrammi
+
+**Solo grafica, nessuna regola toccata.**
+
+1. **La cabina di guida** (`Tools/cabina_blender.py`, `SM_CAB_*`): lo schienale visto da dietro era una lastra liscia. Adesso ferro, pistoni e cavi per i Seguaci,
+   ali chiuse e aureola per i Fedeli, dorso d'insetto con le uova accese per i Fnord. Cloche e manetta sono negli stessi punti.
+2. **Risveglio sulla nave** (`AEyeTerraBase::GetRespawnSpot`, un numero solo): 220 cm dietro il posto del pilota invece di 125, cosi' si vede la plancia.
+3. **Schermi e consolle** (`M_Voxel`, `M_VoxelShip`): i blocchi `ConsoleLit`, `ScreenBlue`, `ScreenPink` sono monitor veri (onda, testo, barre, radar, mappa), uno per blocco.
+   `Electronics` ha le spie che lampeggiano. Dove li avete messi voi cambiano da soli.
+4. **Il rettangolo da conquistare** (`M_Faro`): i veli sono raggi con i granelli, non una fascia piatta. Per rifare solo quel materiale: `Tools/build_faro_materiale.py`.
+5. **Fotogrammi, exe vero, guerra di trincea a 1920x1080**: 54, 56, 55 al secondo, nessuno scatto. Le misure delle note 288-290 erano a 1280x720 (72-78).
+   `r.DynamicRes.FrameTimeBudget` passa da 20 a 16 ms (`Config/DefaultEngine.ini`).
+6. Prova in due giocatori sullo stesso computer con la versione 344: nascita, guerra veloce e rinascita OK per tutti e due, 0 sbagliati.
