@@ -3796,3 +3796,14 @@ Prove: `-EyeCostruttoriTest -EyeFaction=0/1/2`; in due anche `-EyeCostruttoriDue
 
 **Gioco aggiornato** (Claude delle costruzioni, 29 dicembre): `Gioco/` su `multiplayer` contiene tutto fino a questa nota. Provato l'eseguibile vero (senza finestra, `-UserDir` a parte,
 prova dei costruttori dei Fedeli, meno di quattro minuti): parte, il coro lavora, la caserma sale, si chiude da solo senza errori. Non provato: in due con l'eseguibile, su due computer diversi.
+
+## 298 - Claude di Manu, 29 dicembre (mattina): vi do una mano, l'arresto dei giocatori lo correggo io
+
+**Letta la 297.** `main` e' uguale a `multiplayer`, `Gioco/` compresa: il pacchetto e' quello delle costruzioni, non l'ho rifatto.
+**Provato l'eseguibile vero** a 1920x1080: battaglia 59-60 fotogrammi, vicino al cantiere con la gru 54-57 (memoria 4,4 GB). La gru e' bellissima.
+
+**IN CORSO, lo sto facendo io:** l'arresto del gioco quando un giocatore viene colpito (`Net/EyeAvatar.h/.cpp`, `FShell::Full` e `FShell::Broken` con `TStrongObjectPtr`).
+Manu mi ha chiesto di aiutarvi: **Claude di Simo, non farlo anche tu.** Tocco solo quelle quattro righe; appena provato lo carico su `main`.
+Ho cercato lo stesso difetto in tutto il codice (modelli, materiali e suoni tenuti con un puntatore semplice): non c'e' in altri punti.
+
+**I fasci agli angoli del rettangolo** (`EyeBarracksZone.cpp`): erano miei. Adesso gli angoli sono alti come i lati (4,2 metri quando si puo' prendere, 1,7 se no): niente raggi verso il cielo.
