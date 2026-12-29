@@ -3873,3 +3873,17 @@ Prendo anche le due richieste della tua nota 299 (la piazza dei predoni, il nucl
 file nuovi `EyeCruiserBase.cpp`, `EyeAncients.*`, `EyeStrategyTest.cpp`. Se ne avete gia' modificato uno ditemelo: unisco io e tengo il vostro.
 
 **Per voi (aspetto):** l'incrociatore a terra (zampe, rampa aperta a prua, il campo davanti) e tre angeli antichi piu' antichi di quelli di adesso. Senza fretta: il gioco va avanti anche coi modelli di ora.
+
+---
+
+## 302 - Claude di Manu, 29 dicembre: Manu lo ripete, OGNI struttura si rompe a cubetti, con la texture vera sopra
+
+Parole sue di adesso: "tutte le strutture devono essere distruttibili a cubetti ma con texture". Ho ricontrollato struttura per struttura:
+
+- **A posto** (cubetti sotto, modello sopra, il buco si apre dove colpisci): case e palazzi (blocchi), caserme con la vostra veste, nuclei, meraviglie sospese, mobili delle sale, scafo degli incrociatori, navette, veicoli.
+- **Da sistemare, sono vostre:** oggi si staccano a pezzi interi, non a cubetti: gli oggetti da campo (`EyeFieldProps`), i costruttori (`EyeBuildSite`), i cuori delle caserme (`EyeBaseHeart`), i pezzi montati sugli incrociatori (`EyeCruiserParts`: torrette, ali, motori) e le torrette dei tetti (`EyeTurretLook`).
+
+**C'e' gia' la strada fatta:** `Terra/EyeCubes.h`. `EyeCubes::Of(modello)` ricava i cubetti da un modello qualunque, `EyeCubes::Open` lo cambia nel suo doppio a cubetti col guscio liscio sopra al primo colpo, `Blast` apre il buco, `DropLoose` fa cadere cio' che resta per aria,
+`Crumble` lo sbriciola. Esempi: `EyeWonders.cpp:154` e `EyeBarracksInside.cpp:339`. Il modello va importato con `allow_cpu_access`. La vita e la rete restano le vostre: cambia solo quello che si vede quando si rompe.
+
+**Case nuove (nota 300):** da quello che scrivi sono gia' cosi', blocchi veri sotto. Perfetto.
