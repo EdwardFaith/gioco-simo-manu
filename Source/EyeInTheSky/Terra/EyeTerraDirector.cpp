@@ -2642,6 +2642,8 @@ bool AEyeTerraController::InputKey(const FInputKeyEventArgs& Params)
 	return Super::InputKey(Params);
 }
 
+float AEyeTerraController::SpawnIdle() { return FApp::IsUnattended() ? 0.f : 12.f; }   // (nelle prove nessuno clicca)
+
 void AEyeTerraController::PlayerTick(float DeltaTime)
 {
 	EyePad::Tick(this, DeltaTime);   // (Claude di Simo) prima che i tasti si leggano
@@ -2655,6 +2657,7 @@ void AEyeTerraController::PlayerTick(float DeltaTime)
 	if (P && P->IsDead())
 	{
 		DeadWait += DeltaTime;
+		const bool bChoosing = bDeathMouse;   // lo schermo della scelta c'era gia' (lo SPAZIO che salta il replay non vale)
 		// (Claude di Simo) nella Conquista si sceglie dove rinascere
 		if (EyeFrontline::On(this))
 		{
@@ -2674,15 +2677,18 @@ void AEyeTerraController::PlayerTick(float DeltaTime)
 			if (WasInputKeyJustPressed(EKeys::D) || WasInputKeyJustPressed(EKeys::Right)) { EyeFrontline::MovePick(P, 1); }
 			if (WasInputKeyJustPressed(EKeys::W) || WasInputKeyJustPressed(EKeys::Up)) { EyeSquad::Change(P, -1); }
 			if (WasInputKeyJustPressed(EKeys::S) || WasInputKeyJustPressed(EKeys::Down)) { EyeSquad::Change(P, 1); }
+			if (bChoosing && (WasInputKeyJustPressed(EKeys::Enter) || WasInputKeyJustPressed(EKeys::SpaceBar))) { bSpawnNow = true; }
 		}
-		if (DeadWait > EyeFrontline::RespawnTime(P))
+		if (const float Need = EyeFrontline::RespawnTime(P); DeadWait > Need && (bSpawnNow || DeadWait > Need + (EyeFrontline::On(this) ? SpawnIdle() : 0.f)))
 		{
 			DeadWait = 0.f;
+			bSpawnNow = false;
 			P->Respawn();
 		}
 	}
 	else
 	{
+		bSpawnNow = false;
 		DeadWait = 0.f;
 	}
 	if (bDeathMouse && P && !P->IsDead()) { bDeathMouse = false; if (!P->IsInMenu()) { bShowMouseCursor = false; SetInputMode(FInputModeGameOnly()); } }

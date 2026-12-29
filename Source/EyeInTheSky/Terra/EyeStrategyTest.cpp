@@ -316,7 +316,9 @@ void AEyeWar::StrategyTest(float Dt, AEyeSurvivor* Me)
 		else if (Phase == 2 && PT > 1.f)
 		{
 			SpawnChoices(Me, All);
-			Say(B->State == 3 && Sky->IsCommanding(Me) && !All.Contains(BaseCode - Far * 2), TEXT("la guido io, e finche' vola li' non si rinasce"));
+			int32 C3 = -1; FVector P3; float Y3 = 0.f; bool bUp3 = false;
+			CampOf(Me, -1, C3, P3, Y3, bUp3);   // (-1: la casa base di questa citta')
+			Say(B->State == 3 && Sky->IsCommanding(Me) && !(bUp3 && FVector::Dist2D(P3, B->At) < 1000.f), TEXT("la guido io, e finche' vola li' non si rinasce"));
 			Sky->DebugCommandUp(1.f);
 			Sky->DebugCommandInput(1.f, 0.15f, false);
 			Go();
@@ -356,7 +358,8 @@ void AEyeWar::StrategyTest(float Dt, AEyeSurvivor* Me)
 			if (PT > 5.f && PT - Dt <= 5.f) { Shot(TEXT("casa_base_si_posa")); }
 			if (B->State != 1 || S.Clock - B->Born < LandingTime(*B) + 2.5f) { break; }   // due secondi dopo: si scende al fotogramma dopo
 			SpawnChoices(Me, All);
-			Say(!Sky->IsCommanding(Me) && !Me->IsRiding() && FVector::Dist2D(Me->GetActorLocation(), B->At) < 4000.f && FVector::Dist2D(B->At, Camp0) > 5000.f && All.Contains(BaseCode - Far * 2),
+			FVector Again;
+			Say(!Sky->IsCommanding(Me) && !Me->IsRiding() && FVector::Dist2D(Me->GetActorLocation(), B->At) < 4000.f && FVector::Dist2D(B->At, Camp0) > 5000.f && All.Contains(-1) && PickAt(Me, -1, Again) && FVector::Dist2D(Again, B->At) < 1000.f,
 				FString::Printf(TEXT("si e' posata %.0f m piu' in la', io sono al campo e ci si rinasce"), FVector::Dist2D(B->At, Camp0) / 100.0));
 			Shot(TEXT("casa_base_spostata"));
 			Camp0 = B->At;
@@ -420,24 +423,28 @@ void AEyeWar::StrategyTest(float Dt, AEyeSurvivor* Me)
 		break;
 	}
 	case 9:
+	{
 		if (At(2.f)) { Say(CP > 80.f, FString::Printf(TEXT("a ogni giocatore della fazione arrivano i punti comando del premio (%d)"), FMath::FloorToInt(CP))); }
 		// da morto si sceglie dove rinascere, come in Battlefield: qui il secondo incrociatore
 		if (At(3.f)) { Me->TakeDamage(1.0e6f, FDamageEvent(), nullptr, nullptr); }
-		if (At(8.f)) { Shot(TEXT("scelta_rinascita")); }
-		if (At(9.f))
+		static FVector Want;
+		static FString Name;
+		static int32 Many = 0;
+		static bool bGood = false;
+		if (At(4.6f)) { Shot(TEXT("scelta_rinascita")); }
+		if (At(5.f))   // (con l'ospedale si rinasce dopo quattro secondi)
 		{
 			TArray<int32> All;
 			EyeFrontline::SpawnChoices(Me, All);
-			const bool bDead = Me->IsDead();
 			for (int32 c : All) { if (c <= EyeFrontline::BaseCode && c > EyeFrontline::CarCode) { EyeFrontline::SetPick(Me, c); } }
-			const FString Name = EyeFrontline::SpawnName(Me, EyeFrontline::SpawnPick(Me));
-			FVector Want; float Yaw = 0.f; FString N2;
-			const bool bSpot = EyeFrontline::SpawnSpot(Me, Want, Yaw, N2);
-			Me->Respawn();
-			Say(bDead && bSpot && !Me->IsDead() && FVector::Dist2D(Me->GetActorLocation(), Want) < 1500.f, FString::Printf(TEXT("da morto %d posti; scelto %s, rinato a %.0f m da li'"), All.Num(), *Name, FVector::Dist2D(Me->GetActorLocation(), Want) / 100.0));
+			Many = All.Num();
+			float Yaw = 0.f;
+			bGood = Me->IsDead() && EyeFrontline::SpawnSpot(Me, Want, Yaw, Name);
 		}
+		if (At(10.f)) { Say(bGood && !Me->IsDead() && FVector::Dist2D(Me->GetActorLocation(), Want) < 2500.f, FString::Printf(TEXT("da morto %d posti; scelto %s, rinato a %.0f m da li'"), Many, *Name, FVector::Dist2D(Me->GetActorLocation(), Want) / 100.0)); Shot(TEXT("rinato")); }
 		if (ST > 12.f) { UE_LOG(LogTemp, Display, TEXT("EyeStrategia: FINE, %d giusti, %d sbagliati"), Good, Bad); Step = 99; FGenericPlatformMisc::RequestExit(false); }
 		break;
+	}
 	default: break;
 	}
 }

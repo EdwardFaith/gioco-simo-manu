@@ -151,7 +151,7 @@ void AEyeTerraHUD::DrawFrontMap(AEyeSurvivor* P, float X, float Y, float Size, i
 			const float Th = (c == Pick ? 3.f : 1.8f) * U;
 			Line(A + FVector2D(-R, -R), A + FVector2D(R, -R), Ink, Th); Line(A + FVector2D(R, -R), A + FVector2D(R, R), Ink, Th);
 			Line(A + FVector2D(R, R), A + FVector2D(-R, R), Ink, Th); Line(A + FVector2D(-R, R), A + FVector2D(-R, -R), Ink, Th);
-			if (bOver && bClick) { EyeFrontline::SetPick(P, c); }
+			if (bOver && bClick) { EyeFrontline::SetPick(P, c); if (AEyeTerraController* PC = Cast<AEyeTerraController>(PlayerOwner)) { PC->SpawnNow(); } }
 		}
 	}
 	// io
@@ -516,7 +516,7 @@ void AEyeTerraHUD::DrawFrontDeath(AEyeSurvivor* P, float Wait)
 			FVector Spot;
 			const bool bHas = EyeFrontline::PickAt(P, c, Spot);
 			const bool bOver = MouseX >= Lx && MouseX <= Lx + Lw && MouseY >= Ly && MouseY < Ly + Rh - 3.f * U;
-			if (bOver && bClick) { EyeFrontline::SetPick(P, c); }
+			if (bOver && bClick) { EyeFrontline::SetPick(P, c); if (AEyeTerraController* PC = Cast<AEyeTerraController>(PlayerOwner)) { PC->SpawnNow(); } }
 			DrawRect(c == Pick ? SideColor(FMath::Min<int32>(P->GetFaction(), 2)) : FPanel, Lx, Ly, Lw, Rh - 3.f * U);
 			if (bOver) { DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.18f), Lx, Ly, Lw, Rh - 3.f * U); }
 			if (c == Pick) { DrawRect(FLinearColor(1.f, 1.f, 1.f, Pulse), Lx, Ly, 4.f * U, Rh - 3.f * U); }
@@ -526,7 +526,8 @@ void AEyeTerraHUD::DrawFrontDeath(AEyeSurvivor* P, float Wait)
 		}
 	}
 	Text(FString::Printf(TEXT("<  A      %s      D  >"), *EyeFrontline::SpawnName(this, Pick)), SW * 0.5f, SH * 0.71f, FGold, 0.95f * U, true);
-	Text(FString::Printf(TEXT("RINASCI FRA %d"), FMath::Max(0, FMath::CeilToInt(EyeFrontline::RespawnTime(P) - Wait))), SW * 0.5f, SH * 0.78f, FBone, 0.8f * U, true);
-	Text(TEXT("CLICCA SULLA PIANTINA O A E D: SCEGLI DOVE RINASCERE     W E S: CAMBIA SQUADRA"), SW * 0.5f, SH * 0.84f, FBone, 0.55f * U, true);
+	const float Left = EyeFrontline::RespawnTime(P) - Wait;
+	Text(Left > 0.f ? FString::Printf(TEXT("RINASCI FRA %d"), FMath::CeilToInt(Left)) : FString::Printf(TEXT("INVIO: RINASCI QUI     (DA SOLO FRA %d)"), FMath::Max(0, FMath::CeilToInt(Left + AEyeTerraController::SpawnIdle()))), SW * 0.5f, SH * 0.78f, Left > 0.f ? FBone : FGold, 0.8f * U, true);
+	Text(TEXT("CLICCA UN POSTO (O A E D, POI INVIO)     W E S: CAMBIA SQUADRA"), SW * 0.5f, SH * 0.84f, FBone, 0.55f * U, true);
 	DrawSquad(P, (SW + Size) * 0.5f + 30.f * U, SH * 0.22f, 300.f * U);
 }

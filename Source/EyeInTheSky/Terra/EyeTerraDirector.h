@@ -353,8 +353,12 @@ private:
 	TArray<TWeakObjectPtr<class AEyeTerraEnemy>> TestLineup;
 public:
 	float GetDeadWait() const { return DeadWait; }
+	/** (Claude di Manu) come in Battlefield: finito il conto si rinasce quando hai scelto (un clic su un posto, INVIO o SPAZIO); se non fai niente, da soli dopo un po'. */
+	void SpawnNow() { bSpawnNow = true; }
+	static float SpawnIdle();
 private:
 	float DeadWait = 0.f;
+	bool bSpawnNow = false;
 	bool bDeathMouse = false;   // (Claude di Manu) da morti si sceglie dove rinascere anche col mouse
 };
 

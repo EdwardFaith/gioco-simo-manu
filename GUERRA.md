@@ -43,7 +43,8 @@ I numeri segnati con (*) li ho messi io come punto di partenza: si cambiano prov
 ## 2c. Dove si rinasce
 
 Come in Battlefield: da morti si sceglie col mouse sulla piantina o sulla lista. Casa base, secondo incrociatore, trincee prese, caserme, mezzi della propria fazione, compagni.
-Se non si sceglie: la caserma piu' vicina; senza caserme, la casa base piu' vicina.
+Il gioco aspetta: finito il conto si rinasce col clic sul posto o con INVIO. Dopo 12 secondi (*) senza scegliere si rinasce da soli:
+alla caserma piu' vicina; senza caserme, alla casa base piu' vicina.
 
 ## 2d. Gli angeli antichi
 
