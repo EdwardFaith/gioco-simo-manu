@@ -254,7 +254,7 @@ def V_Ragnatela():
 CAT = {
     "INT_R_Occhio": (R_OcchioSoffitto, 9000), "INT_R_Vasca": (R_Vasca, 6000), "INT_R_Colonna": (R_Colonna, 3000), "INT_R_Carro": (R_Carro, 5000),
     "INT_O_Lampadario": (O_Lampadario, 6000), "INT_O_Pilastro": (O_Pilastro, 6000), "INT_O_Stendardo": (O_Stendardo, 3000), "INT_O_Caccia": (O_Caccia, 6000),
-    "INT_V_Ragno": (V_RagnoAppeso, 7000), "INT_V_Uova": (V_Uova, 6000), "INT_V_Arco": (V_Arco, 5000), "INT_V_Ragnatela": (V_Ragnatela, 5000),
+    "INT_V_Ragno": (V_RagnoAppeso, 7000), "INT_V_Uova": (V_Uova, 12000), "INT_V_Arco": (V_Arco, 5000), "INT_V_Ragnatela": (V_Ragnatela, 5000),
 }
 IB.CAT = CAT
 

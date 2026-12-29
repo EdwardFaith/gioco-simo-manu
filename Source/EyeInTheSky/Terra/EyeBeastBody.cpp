@@ -155,6 +155,10 @@ void AEyeBeast::AddRocks()
 			if (Like() == Queen || Like() == Manta) { C.Emissive = 0.35f; }
 			R.Mesh->Cells.Add(FIntVector(x, y, z), C);
 		}
+		// (Claude di Manu) sopra i cubetti il modello vero (Tools/massi_blender.py): un pezzo di palazzo, cristalli, lava, uova, acido
+		const TCHAR* Look = Like() == Yeti ? TEXT("MAS_Ghiaccio") : (Like() == Salamander || Like() == Hound || Kind == Chain ? TEXT("MAS_Lava")
+			: (Like() == Boneworm ? TEXT("MAS_Uova") : (Like() == Queen ? TEXT("MAS_Acido") : (Like() == Manta ? TEXT("MAS_AcidoV") : TEXT("MAS_Calcinaccio")))));
+		R.Mesh->SetShell(EyeAssets::CloseBody(Look), false, Col[Kind] * 0.5f, 0.2f);
 		R.Mesh->SetVisibility(false);
 		R.Mesh->BuildLater();
 	}

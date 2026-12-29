@@ -95,12 +95,7 @@ def Scafo(f):
             IB.spike(p, M["osso"], V(-430 + k * 100, 0, 322), V(-480 + k * 100, 0, 390 + (14 if 0 < k < 4 else 0)), 12)
         for sy in SY:
             ball(p, M["ferro"], (306, sy * 78, 206), V(92, 76, 98), seg=28, ring=16)
-            ball(p, M["uovo"], (322, sy * 88, 208), V(90, 72, 92), seg=28, ring=16)
-            for i in range(9):
-                for j in range(-4, 5):
-                    az = -8 + i * 13 + (6.5 if j % 2 else 0); el = j * 16
-                    d = V(math.cos(math.radians(el)) * math.cos(math.radians(az)), sy * math.cos(math.radians(el)) * math.sin(math.radians(az)), math.sin(math.radians(el)))
-                    ball(p, M["vlux"], V(322, sy * 88, 208) + d * V(90, 72, 92), V(4, 9, 9), R=rot(el, sy * az, 0), seg=6, ring=5)
+            VB.NB.faccette(p, (322, sy * 88, 208), (90, 72, 92), (0.72, sy * 0.69, 0.08), n=6, ghiera=False)   # gli occhi da libellula
             tube(p, M["osso"], [V(330, sy * 50, 120), V(440, sy * 70, 96), V(500, sy * 24, 84)], 20, 4, 8, 12)
             tube(p, M["ferro"], [V(240, sy * 26, 300), V(300, sy * 44, 380), V(400, sy * 66, 420)], 4, 2, 6, 10)
             for k in range(4):
@@ -156,7 +151,7 @@ def Razzi(f):
 
 CAT = {}
 for _f in "ROV":
-    for _n, _t in (("Scafo", 16000), ("Mitra", 3500), ("Razzi", 2500)):
+    for _n, _t in (("Scafo", 20000), ("Mitra", 3500), ("Razzi", 2500)):
         CAT["CAN_%s_%s" % (_f, _n)] = ((lambda n, f: (lambda: globals()[n](f)))(_n, _f), _t)
 TUTTI = dict(VOLCAT); TUTTI.update(CAT)
 TUTTI["INC_O_Ala"] = (IB.O_Ala, 6000); TUTTI["INC_O_Anello"] = (IB.O_Anello, 6000)

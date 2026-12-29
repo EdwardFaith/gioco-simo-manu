@@ -9,6 +9,7 @@
 # Uso: blender -b --factory-startup --python Tools/velivoli_blender.py -- foto|fbx <cartella> [R O V]
 import sys, os, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import navi_blender as NB
 import incrociatori_blender as IB
 import gundam_blender as GB
 from modelli_lib import *
@@ -133,12 +134,7 @@ def Caccia(f):
         for sy in SY:
             # gli occhi sfaccettati
             ball(p, M["ferro"], (262, sy * 72, 26), V(86, 70, 92), seg=28, ring=16)
-            ball(p, M["uovo"], (276, sy * 82, 28), V(84, 66, 86), seg=28, ring=16)
-            for i in range(9):
-                for j in range(-4, 5):
-                    az = -8 + i * 13 + (6.5 if j % 2 else 0); el = j * 16
-                    d = V(math.cos(math.radians(el)) * math.cos(math.radians(az)), sy * math.cos(math.radians(el)) * math.sin(math.radians(az)), math.sin(math.radians(el)))
-                    ball(p, M["vlux"], V(276, sy * 82, 28) + d * V(84, 66, 86), V(4, 8, 8), R=rot(el, sy * az, 0), seg=6, ring=5)
+            NB.faccette(p, (276, sy * 82, 28), (84, 66, 86), (0.72, sy * 0.69, 0.08), n=6, ghiera=False)   # come una libellula: lenti scure e fitte (era una palla verde a palline)
             # le mitragliatrici sotto il muso
             A(p, f, (250, sy * 56, -92), (150, 40, 38), mat="joint")
             for q in (-9, 9):
@@ -433,7 +429,7 @@ def Cassa(f):
 
 CAT = {}
 for _f in "ROV":
-    for _n, _t in (("Caccia", 13000), ("Ala", 5000), ("Motore", 5000), ("Sbarco", 20000), ("Gondola", 6000), ("Capsula", 6000), ("Cassa", 9000)):
+    for _n, _t in (("Caccia", 17000), ("Ala", 5000), ("Motore", 5000), ("Sbarco", 20000), ("Gondola", 6000), ("Capsula", 6000), ("Cassa", 9000)):
         if _f == "O" and _n in ("Ala", "Motore"):
             continue
         CAT["VOL_%s_%s" % (_f, _n)] = ((lambda n, f: (lambda: globals()[n](f)))(_n, _f), _t)

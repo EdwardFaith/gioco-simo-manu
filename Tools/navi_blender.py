@@ -20,7 +20,7 @@ VETRO_O = Mat((0.95, 0.72, 0.3), 0.08, 0.6, glow=0.25)
 VETRO_V = Mat((0.25, 0.95, 0.45), 0.1, 0.0, glow=0.6)
 ALA_V = Mat((0.55, 0.9, 0.7), 0.15, 0.0, glow=0.28, var=0.05)
 VENA_V = Mat((0.12, 0.5, 0.22), 0.3, 0.1, glow=0.5)
-PIASTRA_V = Mat((0.09, 0.2, 0.1), 0.38, 0.45, edge=(0.3, 0.45, 0.25), var=0.3, crack=(0.05, 0.08, 0.04))
+PIASTRA_V = Mat((0.085, 0.165, 0.062), 0.33, 0.0, edge=(0.36, 0.52, 0.2), var=0.42, groove=0.7, crack=(0.05, 0.08, 0.04))   # la chitina dei Fnord (come VERDE in gundam_blender.py)
 NERO = Mat((0.03, 0.03, 0.035), 0.4, 0.8, edge=(0.2, 0.2, 0.2), var=0.2)
 CARNE = Mat((0.45, 0.1, 0.09), 0.5, 0.0, edge=(0.6, 0.25, 0.2), var=0.3, groove=0.6)
 SCLERA = Mat((0.85, 0.75, 0.7), 0.3, 0.0, var=0.12)
@@ -229,21 +229,38 @@ def O_Navetta():
 # ======================================================================
 # FNORD: la mosca corazzata
 # ======================================================================
-def faccette(p, c, r, look, mat_on, mat_off, n=11):
+def faccette(p, c, r, look, mat_on=None, mat_off=None, n=11, ghiera=True):
     """Un occhio a nido d'ape: tante faccette esagonali su una cupola, accese a caso."""
-    c = V(*c); d = unit(V(*look))
-    ball(p, NERO, c, (r * 0.97, r * 0.97, r * 0.97), seg=24, ring=14)
+    c = V(*c); d = unit(V(*look)); E = V(*np.broadcast_to(r, 3)); r = float(E.mean())   # E: anche un occhio ovale
+    ball(p, NERO, c, E * 0.97, seg=24, ring=14)
     u = unit(np.cross(d, V(0, 0, 1))); w = np.cross(d, u)
+    if w[2] < 0:
+        u, w = -u, -w
     rng = np.random.default_rng(7)
-    for i in range(-n, n + 1):
-        for j in range(-n, n + 1):
-            x = (i + 0.5 * (j % 2)) / n; y = j * 0.866 / n
-            if x * x + y * y > 0.98:
+    # Come l'occhio di una libellula: lenti fitte, scure e lucide, bruno-rosse in alto e verde smeraldo in basso, con le bande;
+    # la luce e' dentro (il punto acceso che ti guarda, e qualche lente qua e la'). Prima erano perline turchesi tutte accese.
+    m2 = n * 1.45; tmax = math.radians(98); passo = tmax / m2; R0 = passo * 0.60 * r
+    alto, basso = V(0.17, 0.055, 0.018), V(0.018, 0.13, 0.055)
+    lenti = {}
+    def lente(k, g):
+        if (k, g) not in lenti:
+            lenti[(k, g)] = Mat(tuple(basso + (alto - basso) * (k / 5.0)), 0.08, 0.0, glow=(0.0, 0.10, 0.45)[g], var=0.10, groove=0.1) if g < 2 else Mat((0.35, 0.95, 0.35), 0.08, 0.0, glow=0.55, var=0.05)
+        return lenti[(k, g)]
+    N = int(m2) + 2
+    for i in range(-N, N + 1):
+        for j in range(-N, N + 1):
+            x = (i + 0.5 * (j % 2)) / m2; y = j * 0.866 / m2
+            ro = math.hypot(x, y)
+            if ro > 1.0:
                 continue
-            q = unit(d * math.sqrt(max(0.0, 1 - x * x - y * y)) + u * x + w * y)
-            m = mat_on if rng.random() < 0.82 else mat_off
-            ball(p, m, c + q * r, (r * 0.07, r * 0.085, r * 0.085), R=np.column_stack([q, np.cross(V(0, 0, 1), q) if abs(q[2]) < 0.9 else u, np.cross(q, np.cross(V(0, 0, 1), q)) if abs(q[2]) < 0.9 else w]), seg=6, ring=3)
-    band_ring(p, PIASTRA_V, c - d * r * 0.25, r * 0.98, r * 0.22, r * 0.12, np.column_stack([u, w, d]), 40)
+            t = ro * tmax; f = math.atan2(y, x)
+            q = unit(d * math.cos(t) + (u * math.cos(f) + w * math.sin(f)) * math.sin(t))
+            k = int(np.clip(round((0.5 + 0.62 * y + 0.10 * math.sin(y * 17.0)) * 5), 0, 5))
+            pupilla = math.hypot(x - 0.05, y - 0.02)
+            g = 2 if pupilla < 0.085 or rng.random() < 0.012 else (1 if pupilla < 0.30 or rng.random() < 0.10 else 0)
+            a1 = unit(np.cross(w, q)) if abs(np.dot(w, q)) < 0.95 else unit(np.cross(q, u)); a2 = np.cross(q, a1)
+            ball(p, lente(k, g), c + q * E * 0.985, (r * 0.050, R0, R0), R=np.column_stack([q, a2, a1]), seg=6, ring=3)
+    if ghiera: band_ring(p, PIASTRA_V, c - d * r * 0.25, r * 0.98, r * 0.22, r * 0.12, np.column_stack([u, w, d]), 40)
 
 
 def V_Occhio():
@@ -341,7 +358,7 @@ def V_Navetta():
 CAT = {
     "NAV_R_Occhio": (R_Occhio, 14000), "NAV_R_Ala": (R_Ala, 6000), "NAV_R_Motore": (R_Motore, 6000), "NAV_R_Navetta": (R_Navetta, 20000),
     "NAV_O_Anello": (O_Anello, 12000), "NAV_O_AlaLuce": (O_AlaLuce, 12000), "NAV_O_Motore": (O_Motore, 6000), "NAV_O_Navetta": (O_Navetta, 12000),
-    "NAV_V_Occhio": (V_Occhio, 20000), "NAV_V_Ala": (V_Ala, 8000), "NAV_V_Zampa": (V_Zampa, 4000), "NAV_V_Motore": (V_Motore, 6000), "NAV_V_Navetta": (V_Navetta, 16000),
+    "NAV_V_Occhio": (V_Occhio, 32000), "NAV_V_Ala": (V_Ala, 8000), "NAV_V_Zampa": (V_Zampa, 4000), "NAV_V_Motore": (V_Motore, 6000), "NAV_V_Navetta": (V_Navetta, 25000),
 }
 IB.CAT = CAT
 

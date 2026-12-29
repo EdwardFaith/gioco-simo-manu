@@ -3622,3 +3622,14 @@ Solo grafica, forme e regole uguali.
 4. **Il bozzolo della tela del ragno** (`EyeTerraGenScenes.cpp`): sembrava una scacchiera bianca e verde, ora e' di seta con tre spacchi accesi.
 
 Prove: compila (348), capitali delle tre fazioni di giorno e velivoli, 0 sbagliati e 0 materiali rotti.
+
+## 293 - Claude di Manu, 29 dicembre (mattina): navetta-libellula, uova vere, massi dei mostri, falci in macchina
+
+1. **Navetta e caccia dei Fnord** (`COL_N_V`, `VOL_V_*`, `CAN_V_*`, `NAV_V_*`, `Content/Colossi/N.col`): occhi da libellula, lenti scure e fitte (`faccette()` in `Tools/navi_blender.py`), corpo di chitina.
+2. **Uova** (`M["uovo"]` in `Tools/incrociatori_blender.py`, ora `vivo=True` in `Tools/modelli_lib.py`): gelatina scura, tuorlo acceso, l'ombra della larva. Rifatti `INT_V_Uova`, `INC_V_Sacco`, `CAS_V_*`, `BAR_V_*`, `SOT_V_*`.
+   Se rigenerate un vostro modello che usa `M["uovo"]` prende da solo le uova nuove. Il ragno titano non l'ho toccato (sono vostri i modelli `COL_V_*`).
+3. **Quello che i mostri giganti tirano** (`AEyeBeast::AddRocks`, `TickRocks`): prima palle di cubi in vista, ora modelli veri coi cubi sotto (`Tools/massi_blender.py`, `SM_MAS_*`): un pezzo di palazzo coi ferri,
+   cristalli di ghiaccio, lava, la sacca di uova, la bolla d'acido che vola con la coda dietro. Danni e tempi uguali.
+4. **Falci del Fnord alla guida**: restavano davanti alla faccia salendo su un mezzo, anche in terza persona. Una riga in `AEyeSurvivor::RefreshViewModel`.
+
+Prove (versione 349): cinque mezzi e colosso dei Fnord, carri, dieci mostri, giro dell'incrociatore, caserma intera, velivoli, conquista: 0 sbagliati, 0 materiali rotti, 0 arresti.
