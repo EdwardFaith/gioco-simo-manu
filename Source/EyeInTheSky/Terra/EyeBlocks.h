@@ -40,6 +40,11 @@ public:
 	 *  Inner: di che colore e' dentro; Glow: quanto brilla qualche cubetto la' in fondo. Da chiamare coi Cells gia' messi. */
 	void SetShell(UStaticMesh* Model, bool bMirror, const FLinearColor& Inner, float Glow);
 	UStaticMeshComponent* GetShell() const { return Shell; }
+	/** (Claude di Manu) LA PELLE (gli incrociatori): le facce di fuori non stanno piu' sulla griglia, i loro angoli vanno su una superficie
+	 *  liscia e portano il materiale M_Scafo (Style: 0 lamiera rossa, 1 marmo e oro, 2 chitina). Costa come i cubetti di prima. Dove un colpo
+	 *  toglie qualcosa gli angoli li' attorno tornano sulla griglia e si vedono i cubetti veri. Pin: gli angoli qui dentro non si muovono.
+	 *  Da chiamare coi Cells gia' messi, dopo Remember. */
+	void SetSkin(UMaterialInterface* Mat, int32 Style, const FBox& Pin);
 	/** Quanto e' grande quello che si stacca. */
 	float PieceSize() const { return Res / Fine; }
 	/** C'e' un pezzo in questo punto (spazio della mesh, cm)? */
@@ -109,6 +114,12 @@ private:
 	float InnerGlow = 0.f, ShellSoot = 0.f;
 	FIntVector ShLo = FIntVector(0), ShDim = FIntVector(0);
 	void ShellHoles();   // aggiorna Bitten
+	struct FSkinPoint { FVector3f P, N; FLinearColor C; };
+	TMap<FIntVector, FSkinPoint> SkinAt;   // un angolo della griglia -> dove sta sulla pelle
+	UPROPERTY() TObjectPtr<UMaterialInterface> SkinMat;
+	int32 SkinStyle = 0;
+	bool bSkin = false;
+	bool Hurt(const FIntVector& C) const { return Left.Contains(C) || (!Cells.Contains(C) && Original.Contains(C)); }
 	struct FBuild { TArray<FVector> V; TArray<int32> T; TArray<FVector> N; TArray<FVector2D> UV; TArray<FLinearColor> C; };
 	/** Full: tutte le facce (i colpi); se c'e' il guscio in B vanno solo quelle scoperte da un colpo. */
 	void Emit(const FIntVector& C, const FCell& Cell, FBuild& B, FBuild& Full) const;

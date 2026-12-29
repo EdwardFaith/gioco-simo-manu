@@ -134,6 +134,9 @@ M = {
     "oro": Mat((0.95, 0.6, 0.16), 0.22, 1.0, edge=(1.0, 0.88, 0.55), var=0.1),
     "luce": Mat((1.0, 0.86, 0.5), 0.4, 0.0, glow=1.0),
     "piuma": Mat((1.0, 0.92, 0.66), 0.5, 0.0, glow=0.75),
+    "penna": Mat((0.80, 0.76, 0.67), 0.62, 0.0, edge=(0.92, 0.88, 0.78), var=0.14),
+    "penna2": Mat((0.60, 0.54, 0.44), 0.62, 0.0, edge=(0.86, 0.80, 0.68), var=0.16),
+    "penna3": Mat((0.40, 0.33, 0.23), 0.58, 0.0, edge=(0.80, 0.68, 0.44), var=0.18),
     "azzurro": Mat((0.4, 0.8, 1.0), 0.3, 0.0, glow=0.9),
     # verdi
     "chitina": Mat((0.05, 0.11, 0.05), 0.3, 0.25, edge=(0.12, 0.22, 0.08), var=0.3, groove=0.55),
@@ -363,24 +366,58 @@ def O_Ponte():
     return p
 
 
+def penna(p, mat, a, d, L, w, up, bow=0.05, rib="oro"):
+    """Una penna vera: la lama larga che si incurva e finisce a punta tonda, col rachide sopra."""
+    a, d, up = V(*a), unit(V(*d)), unit(V(*up))
+    t = np.array([0, 0.14, 0.32, 0.52, 0.7, 0.84, 0.94, 0.985, 1.0])
+    sag = -up * L * bow
+    pts = np.array([a + d * L * k + sag * k * k for k in t])
+    wide = np.interp(t, (0, 0.14, 0.5, 0.8, 0.94, 0.985, 1.0), (0.24, 0.44, 0.5, 0.45, 0.30, 0.17, 0.03)) * w
+    loft(p, M[mat], pts, np.array([(w * 0.03, k) for k in wide]), ref=tuple(up), seg=8)
+    tube(p, M[rib], [a + up * w * 0.05, a + d * L * 0.5 + sag * 0.25 + up * w * 0.05, a + d * L * 0.9 + sag * 0.81 + up * w * 0.03], w * 0.05, w * 0.02, seg=4, n=5)
+
+
 def O_Ala():
-    """L'ALA DI LUCE (destra, +Y): l'osso d'oro e le penne accese a ventaglio (rif. 13)."""
+    """L'ALA DEGLI ANGELI (destra, +Y). (Claude di Manu) rifatta: erano una dozzina di stecche bianche accese, staccate fra loro. Ora le penne si
+    coprono l'una con l'altra su quattro file come in un'ala vera: remiganti lunghe in punta, secondarie, copritrici sopra e sotto."""
     p = Pezzo()
-    tube(p, M["oro"], [(0, 0, 0), (-40, 400, 140), (-160, 900, 230), (-340, 1350, 220)], 26, 10, seg=12)
-    tube(p, M["marmo"], [(0, 0, 0), (-40, 400, 140), (-160, 900, 230)], 34, 20, seg=12, n=12)
-    for k in range(13):
-        t = k / 12
-        base = spline([V(0, 0, 0), V(-40, 400, 140), V(-160, 900, 230), V(-340, 1350, 220)], 13)[k]
-        d = unit(V(-1.0 - 0.6 * t, 0.15 + 0.7 * t, -0.25 + 0.1 * t))
-        L = 650 - 260 * t + (180 if k > 9 else 0)
-        c = base + d * L * 0.5
-        yaw = math.degrees(math.atan2(d[1], d[0])); pit = math.degrees(math.asin(d[2]))
-        ball(p, M["piuma"], c, V(L * 0.5, 34 - 10 * t, 6), R=rot(pit, yaw, 0), seg=20, ring=8)
-        ball(p, M["luce"], c + d * L * 0.25, V(L * 0.22, 12, 7), R=rot(pit, yaw, 0), seg=12, ring=6)
-    for k in range(9):
-        t = k / 8
-        base = spline([V(0, 0, 0), V(-40, 400, 140), V(-160, 900, 230)], 9)[k]
-        ball(p, M["piuma"], base + V(-90, 0, -20), V(120, 40, 6), R=rot(-10, -150, 0), seg=14, ring=6)
+    bone = [V(0, 0, 0), V(-40, 400, 140), V(-160, 900, 230), V(-340, 1350, 220)]
+    B = spline(bone, 101)
+    at = lambda t: B[int(round(np.clip(t, 0, 1) * 100))]
+    def lungo(t):
+        k = int(np.clip(t * 100, 1, 99)); return unit(B[k + 1] - B[k - 1])
+    def verso(t):      # dove punta la penna: indietro vicino alla spalla, sempre piu' in fuori verso la punta
+        return unit(V(-1.0, 0.02 + 1.35 * t ** 1.7, -0.20 + 0.10 * t))
+    def piano(t):
+        n = np.cross(verso(t), lungo(t)); return unit(n if n[2] > 0 else -n)
+    rng = np.random.RandomState(4)
+    # dalla fila di sotto a quella di sopra: (quante, da, a, lunghezza, larghezza, quanto sopra l'osso, stoffa)
+    n = 12
+    for k in range(n):                                               # le remiganti: le dita dell'ala
+        s = k / (n - 1.0); t = 0.60 + 0.40 * s
+        penna(p, "penna3", at(t) - piano(t) * (4 + 2 * s), verso(t), 760 - 120 * abs(s - 0.35) * 1.6 + rng.uniform(-14, 14), 128 - 20 * s, piano(t), 0.05)
+    n = 17
+    for k in range(n):                                               # le secondarie
+        s = k / (n - 1.0); t = 0.03 + 0.59 * s
+        penna(p, "penna2", at(t) - piano(t) * 2, verso(t), 470 + 210 * s + rng.uniform(-12, 12), 128, piano(t), 0.05)
+    for side in (1, -1):                                             # le copritrici, sopra e sotto
+        for n, L, w, h, m in ((19, 300, 92, 14, "penna"), (22, 175, 74, 24, "penna"), (24, 92, 56, 32, "penna2")):
+            if side < 0 and L > 200:
+                continue
+            for k in range(n):
+                s = k / (n - 1.0); t = 0.015 + 0.965 * s
+                penna(p, m, at(t) + piano(t) * h * side, verso(t), L * (0.82 + 0.3 * math.sin(PI * s)) + rng.uniform(-6, 6), w * (1 - 0.25 * s), piano(t) * side, 0.02 if L > 200 else 0.06, rib="penna")
+    for k in range(4):                                               # il ciuffo del polso
+        penna(p, "penna", at(0.62) + piano(0.62) * (30 + k * 5), V(-0.55, 1, 0.12 + 0.05 * k), 250 - 40 * k, 62, piano(0.62), 0.04, rib="penna")
+    # l'osso: marmo a segmenti, cerchiato d'oro, con l'occhio sul polso
+    tube(p, M["marmo"], bone, 34, 13, seg=12, n=22)
+    for t in (0.02, 0.16, 0.30, 0.44, 0.74, 0.88):
+        d = lungo(t); r = 42 - 24 * t
+        cyl(p, M["oro"], at(t) - d * 13, at(t) + d * 13, r, r, seg=16, bevel=0.2)
+    c = at(0.60)
+    ball(p, M["oro"], c, 48, seg=20, ring=12)
+    eye(p, c + V(26, 0, 14), 34, look=(1, 0, 0.35), slit=False, iris="azzurro")
+    spike(p, M["oro"], at(0.985), at(1.0) + lungo(0.99) * 90, 17)
     return p
 
 
@@ -513,7 +550,7 @@ CAT = {
     "INC_R_Torretta": (R_Torretta, 14000), "INC_R_Motore": (R_Motore, 9000), "INC_R_Ponte": (R_Ponte, 12000),
     "INC_R_Ala": (R_Ala, 6000), "INC_R_Occhio": (R_Occhio, 16000), "INC_R_Cingolo": (R_Cingolo, 16000),
     "INC_O_Torretta": (O_Torretta, 14000), "INC_O_Motore": (O_Motore, 10000), "INC_O_Ponte": (O_Ponte, 14000),
-    "INC_O_Ala": (O_Ala, 12000), "INC_O_Anello": (O_Anello, 16000), "INC_O_Cingolo": (O_Cingolo, 16000),
+    "INC_O_Ala": (O_Ala, 20000), "INC_O_Anello": (O_Anello, 16000), "INC_O_Cingolo": (O_Cingolo, 16000),
     "INC_V_Torretta": (V_Torretta, 14000), "INC_V_Motore": (V_Motore, 9000), "INC_V_Ponte": (V_Ponte, 14000),
     "INC_V_Zampa": (V_Zampa, 10000), "INC_V_Costola": (V_Costola, 6000), "INC_V_Sacco": (V_Sacco, 9000),
 }

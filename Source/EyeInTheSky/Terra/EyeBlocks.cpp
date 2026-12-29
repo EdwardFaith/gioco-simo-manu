@@ -194,6 +194,54 @@ void UEyeBlockMesh::Emit(const FIntVector& C, const FCell& Cell, FBuild& Show, F
 		return;
 	}
 	FBuild& B = Show;
+	// SOTTO LA PELLE: il ferro (o il marmo, o la carne) squarciato, scuro di fumo, con qualche pezzo ancora rovente
+	FCell Torn;
+	if (bSkin)
+	{
+		static const FLinearColor Meat[3] = { FLinearColor(0.52f, 0.41f, 0.35f), FLinearColor(0.62f, 0.49f, 0.37f), FLinearColor(0.42f, 0.17f, 0.17f) };
+		static const FLinearColor Hot[3] = { FLinearColor(1.f, 0.34f, 0.07f), FLinearColor(1.f, 0.70f, 0.28f), FLinearColor(0.35f, 1.f, 0.28f) };
+		static const uint8 Look[3] = { 3, 23, 12 };
+		const int32 St = FMath::Clamp(SkinStyle, 0, 2);
+		const float N = FMath::Frac(FMath::Abs(FMath::Sin(C.X * 12.9898f + C.Y * 78.233f + C.Z * 37.719f) * 43758.5453f));
+		bool bInner = true;
+		for (const FIntVector& D : GDirs) { bInner &= Original.Contains(C + D); }
+		Torn.Color = bInner ? Meat[St] * (0.7f + 0.6f * N) : FMath::Lerp(Cell.Color * 0.55f, Meat[St] * 0.6f, 0.35f + 0.4f * N);
+		Torn.Pattern = Look[St];
+		if (bInner && N > 0.84f) { Torn.Color = Hot[St]; Torn.Emissive = 0.55f; Torn.Pattern = 0; }
+	}
+	const FCell& Paint = bSkin ? Torn : Cell;
+	// LA PELLE: una faccia che dava sul vuoto gia' da intera, di un cubetto sano
+	const bool bSound = bSkin && !Left.Contains(C);
+	const bool bAnyHurt = bSkin && (Left.Num() > 0 || Cells.Num() != Original.Num());
+	auto SkinFace = [&](const FIntVector& D)
+	{
+		const int32 d = (D.X != 0) ? 0 : (D.Y != 0 ? 1 : 2), u = (d + 1) % 3, v = (d + 2) % 3;
+		const int32 Sgn = D.X + D.Y + D.Z, V0 = Full.V.Num();
+		// bruciata (il relitto): quanto si e' scurita da quando era nuova
+		const FCell* Was = Original.Find(C);
+		const float Burn = Was ? FMath::Clamp((Cell.Color.R + Cell.Color.G + Cell.Color.B) / FMath::Max(0.001f, Was->Color.R + Was->Color.G + Was->Color.B), 0.1f, 1.f) : 1.f;
+		for (int32 k = 0; k < 4; ++k)
+		{
+			FIntVector A = C;
+			A[d] += Sgn > 0 ? 1 : 0;
+			A[u] += (k == 1 || k == 2) ? 1 : 0;
+			A[v] += k >= 2 ? 1 : 0;
+			const FSkinPoint* S = SkinAt.Find(A);
+			bool bGrid = !S;
+			for (int32 q = 0; q < 8 && bAnyHurt && !bGrid; ++q) { bGrid = Hurt(A - FIntVector(q & 1, (q >> 1) & 1, (q >> 2) & 1)); }
+			Full.V.Add(bGrid ? FVector(A) * Res : FVector(S->P));
+			Full.N.Add(S ? FVector(S->N) : FVector(D));
+			FLinearColor VC = S ? S->C : Cell.Color;
+			VC.R *= Burn; VC.G *= Burn; VC.B *= Burn; VC.A = (S ? S->C.A : Cell.Emissive) * (Burn < 0.98f ? 0.f : 1.f);
+			Full.C.Add(VC);
+			Full.UV.Add(FVector2D(SkinStyle, Burn));
+		}
+		// la diagonale piu' corta: niente spigoli storti
+		const bool bOther = FVector::DistSquared(Full.V[V0], Full.V[V0 + 2]) < FVector::DistSquared(Full.V[V0 + 1], Full.V[V0 + 3]);
+		if (bOther) { if (Sgn > 0) { Full.T.Append({ V0, V0 + 2, V0 + 1, V0, V0 + 3, V0 + 2 }); } else { Full.T.Append({ V0, V0 + 1, V0 + 2, V0, V0 + 2, V0 + 3 }); } }
+		else if (Sgn > 0) { Full.T.Append({ V0, V0 + 3, V0 + 1, V0 + 1, V0 + 3, V0 + 2 }); }
+		else { Full.T.Append({ V0, V0 + 1, V0 + 3, V0 + 1, V0 + 2, V0 + 3 }); }
+	};
 	// un rettangolo di pezzi: da (u0,v0) grande (nu,nv), sul piano At (in pezzi) lungo d
 	auto Quad = [&](int32 d, int32 Sgn, float At, float u0, float v0, float nu, float nv, float Unit)
 	{
@@ -202,8 +250,8 @@ void UEyeBlockMesh::Emit(const FIntVector& C, const FCell& Cell, FBuild& Show, F
 		FVector N = FVector::ZeroVector;
 		N[d] = Sgn;
 		// un filo di ombra sulle facce in basso: i cubetti si leggono meglio
-		FLinearColor VC = Cell.Color * (N.Z < 0.f ? 0.7f : (N.Z > 0.f ? 1.05f : 0.9f));
-		VC.A = Cell.Emissive;
+		FLinearColor VC = Paint.Color * (N.Z < 0.f ? 0.7f : (N.Z > 0.f ? 1.05f : 0.9f));
+		VC.A = Paint.Emissive;
 		for (int32 k = 0; k < 4; ++k)
 		{
 			FVector P;
@@ -213,7 +261,7 @@ void UEyeBlockMesh::Emit(const FIntVector& C, const FCell& Cell, FBuild& Show, F
 			B.V.Add(P);
 			B.N.Add(N);
 			B.C.Add(VC);
-			B.UV.Add(FVector2D(Cell.Pattern, 0.0));
+			B.UV.Add(FVector2D(Paint.Pattern, 0.0));
 		}
 		if (Sgn > 0) { B.T.Append({ V0, V0 + 3, V0 + 1, V0 + 1, V0 + 3, V0 + 2 }); }
 		else { B.T.Append({ V0, V0 + 1, V0 + 3, V0 + 1, V0 + 2, V0 + 3 }); }
@@ -237,6 +285,7 @@ void UEyeBlockMesh::Emit(const FIntVector& C, const FCell& Cell, FBuild& Show, F
 		const int32 d = (D.X != 0) ? 0 : (D.Y != 0 ? 1 : 2);
 		const int32 Sgn = D.X + D.Y + D.Z;
 		const bool bNext = Cells.Contains(C + D);
+		if (bSound && !bNext && !Original.Contains(C + D)) { SkinFace(D); continue; }
 		const uint64 His = bNext ? (Fine > 1 ? MaskOf(C + D) : ~0ull) : 0ull;
 		if (Mine == ~0ull && His == ~0ull) { continue; }
 		if (Mine == ~0ull && His == 0ull) { Quad(d, Sgn, Sgn > 0 ? 1.f : 0.f, 0.f, 0.f, 1.f, 1.f, Res); continue; }
@@ -257,6 +306,7 @@ void UEyeBlockMesh::Fill(UEyeMesh* M, const FBuild& B, const FBuild& Full) const
 	M->ClearAllMeshSections();
 	if (B.V.Num()) { M->CreateMeshSection_LinearColor(0, B.V, B.T, B.N, B.UV, B.C, bSolidShots && !Shell, false); }
 	if (Shell && Full.V.Num()) { M->SetSolid(Full.V, Full.T); }
+	if (bSkin && Full.V.Num()) { M->CreateMeshSection_LinearColor(1, Full.V, Full.T, Full.N, Full.UV, Full.C, false, false); M->SetMaterial(1, SkinMat); }
 	Touchable(M, B.V.Num() > 0 || Full.V.Num() > 0);
 }
 
@@ -321,6 +371,7 @@ void UEyeBlockMesh::Touch(const FIntVector& C)
 {
 	if (!bTiled) { return; }
 	Dirty.Add(TileOf(C));
+	if (bSkin) { for (int32 q = 0; q < 8; ++q) { Dirty.Add(TileOf(C + FIntVector((q & 1) ? 1 : -1, (q & 2) ? 1 : -1, (q & 4) ? 1 : -1))); } }   // la pelle si sposta anche di sbieco
 	for (const FIntVector& D : GDirs) { Dirty.Add(TileOf(C + D)); }   // sul bordo cambia anche il vicino
 }
 
@@ -457,6 +508,77 @@ void UEyeBlockMesh::RebuildSoon()
 		Spent += FPlatformTime::Seconds() - T0;
 	});
 	if (Wait > 0.f) { FTimerHandle H; W->GetTimerManager().SetTimer(H, Again, Wait, false); } else { W->GetTimerManager().SetTimerForNextTick(Again); }
+}
+
+void UEyeBlockMesh::SetSkin(UMaterialInterface* Mat, int32 Style, const FBox& Pin)
+{
+	bSkin = Mat != nullptr;
+	SkinMat = Mat;
+	SkinStyle = Style;
+	SkinAt.Reset();
+	if (!bSkin) { return; }
+	// gli angoli delle facce di fuori, chi e' vicino a chi, il colore medio di chi ci sta attorno
+	TMap<FIntVector, int32> At;
+	TArray<FIntVector> Grid;
+	TArray<FLinearColor> Col;
+	TArray<int32> Num;
+	TArray<FIntVector4> Quads;
+	for (const TPair<FIntVector, FCell>& It : Original)
+	{
+		for (const FIntVector& D : GDirs)
+		{
+			if (Original.Contains(It.Key + D)) { continue; }
+			const int32 d = (D.X != 0) ? 0 : (D.Y != 0 ? 1 : 2), u = (d + 1) % 3, v = (d + 2) % 3;
+			const bool bPlus = D.X + D.Y + D.Z > 0;
+			int32 I[4];
+			for (int32 k = 0; k < 4; ++k)
+			{
+				FIntVector A = It.Key;
+				A[d] += bPlus ? 1 : 0;
+				A[u] += (k == 1 || k == 2) ? 1 : 0;
+				A[v] += k >= 2 ? 1 : 0;
+				int32& X = At.FindOrAdd(A, -1);
+				if (X < 0) { X = Grid.Add(A); Col.Add(FLinearColor(0.f, 0.f, 0.f, 0.f)); Num.Add(0); }
+				I[k] = X;
+				Col[X] += FLinearColor(It.Value.Color.R, It.Value.Color.G, It.Value.Color.B, It.Value.Emissive);
+				++Num[X];
+			}
+			Quads.Add(bPlus ? FIntVector4(I[0], I[1], I[2], I[3]) : FIntVector4(I[0], I[3], I[2], I[1]));   // girano tutte dallo stesso verso
+		}
+	}
+	TArray<FVector3f> P, Sum;
+	TArray<bool> Still;
+	P.SetNumUninitialized(Grid.Num());
+	Still.SetNumUninitialized(Grid.Num());
+	for (int32 i = 0; i < Grid.Num(); ++i) { P[i] = FVector3f(Grid[i]) * Res; Still[i] = Pin.IsValid && Pin.IsInsideOrOn(FVector(P[i])); }
+	const TArray<FVector3f> P0 = P;
+	TArray<int32> Near;
+	// Taubin: un passo che liscia e uno che rigonfia, cosi' lo scafo non si restringe
+	for (int32 Step = 0; Step < 24; ++Step)
+	{
+		Sum.Init(FVector3f::ZeroVector, P.Num());
+		Near.Init(0, P.Num());
+		for (const FIntVector4& Q : Quads)
+		{
+			for (int32 k = 0; k < 4; ++k) { const int32 A = Q[k], B = Q[(k + 1) & 3]; Sum[A] += P[B]; Sum[B] += P[A]; ++Near[A]; ++Near[B]; }
+		}
+		const float F = (Step & 1) ? -0.52f : 0.5f;
+		for (int32 i = 0; i < P.Num(); ++i)
+		{
+			if (Still[i] || !Near[i]) { continue; }
+			const FVector3f To = P[i] + (Sum[i] / Near[i] - P[i]) * F;
+			P[i] = P0[i] + (To - P0[i]).GetClampedToMaxSize(Res * 0.95f);   // mai lontana dai cubetti: i colpi si prendono li'
+		}
+	}
+	TArray<FVector3f> N;
+	N.Init(FVector3f::ZeroVector, P.Num());
+	for (const FIntVector4& Q : Quads)
+	{
+		const FVector3f A = FVector3f::CrossProduct(P[Q[2]] - P[Q[0]], P[Q[3]] - P[Q[1]]);
+		for (int32 k = 0; k < 4; ++k) { N[Q[k]] += A; }
+	}
+	SkinAt.Reserve(Grid.Num());
+	for (int32 i = 0; i < Grid.Num(); ++i) { SkinAt.Add(Grid[i], { P[i], N[i].GetSafeNormal(UE_SMALL_NUMBER, FVector3f::UpVector), Col[i] / float(FMath::Max(1, Num[i])) }); }
 }
 
 void UEyeBlockMesh::Bevel()

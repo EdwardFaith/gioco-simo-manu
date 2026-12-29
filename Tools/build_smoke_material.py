@@ -77,8 +77,8 @@ Colore = max(C, float3(0.150, 0.141, 0.132)) * lerp(0.62, 1.10, saturate(q.z * 0
 float lingue = F.onda(q * 3.4 + F.seme * 1.7 + float3(0, 0, -T * 1.6), 4);
 float k = saturate(caldo * (1.10 - 0.55 * length(q) + 1.75 * lingue + 0.5 * saturate(d0 * 2.0)) - (1.0 - caldo) * 0.32);
 k *= step(0.004, caldo);
-float3 fuoco = lerp(float3(0.62, 0.030, 0.003), float3(1.0, 0.23, 0.022), smoothstep(0.08, 0.45, k)); fuoco = lerp(fuoco, float3(1.0, 0.62, 0.20), smoothstep(0.50, 1.0, k));
-Luce = fuoco * k * k * lerp(2.6, 8.0, smoothstep(500.0, 2500.0, dist)) + Colore * 0.15 * (0.55 + 0.45 * SOLE.w) * (1.0 - k); Colore *= 1.0 - 0.9 * k;   // un filo di cielo: all'ombra non diventa nero
+float3 fuoco = lerp(float3(0.62, 0.030, 0.003), float3(1.0, 0.23, 0.022), smoothstep(0.08, 0.45, k)); fuoco = lerp(fuoco, float3(1.0, 0.50, 0.12), smoothstep(0.50, 1.0, k));
+Luce = fuoco * k * k * lerp(2.6, 4.6, smoothstep(500.0, 2500.0, dist)) + Colore * 0.15 * (0.55 + 0.45 * SOLE.w) * (1.0 - k); Colore *= 1.0 - 0.9 * k;   // un filo di cielo: all'ombra non diventa nero
 Dentro = max(primo < 0 ? t : primo, 0.0) * raggio;   // la profondita' non balla da un fotogramma all'altro: cosi' il motore fa la media
 return float4(nn, 1);"""
 

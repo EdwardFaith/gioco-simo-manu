@@ -124,6 +124,7 @@ AEyeTerraDirector::AEyeTerraDirector()
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 
 	Sun = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("Sun"));
+	Sun->ForwardShadingPriority = 1;   // (Claude di Manu) il sole vero e' questo: l'altra luce e' il riflesso del pianeta sugli incrociatori
 	Sun->SetupAttachment(RootComponent);
 	Sun->SetMobility(EComponentMobility::Movable);
 

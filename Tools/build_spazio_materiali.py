@@ -27,6 +27,9 @@ class M:
         if eal.does_asset_exist(DIR + name):
             s.m = eal.load_asset(DIR + name)
             lib.delete_all_material_expressions(s.m)
+            # le uscite speciali (l'acqua) restano: al secondo giro erano due, il materiale non compilava e il mare diventava una lastra marrone
+            for x in list(unreal.ObjectIterator(unreal.MaterialExpression)):
+                if x.get_outermost() == s.m.get_outermost(): lib.delete_material_expression(s.m, x)
         else:
             s.m = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
         s.name, s.y = name, -1500

@@ -356,6 +356,13 @@ c *= clamp(0.10 / max(forte, 0.001), 1.0, 2.2);
 float3 nl = normalize(float3(dot(NG, ax), dot(NG, ay), dot(NG, az))), vv = normalize(R), vl = float3(dot(vv, ax), dot(vv, ay), dot(vv, az));
 float3 sl = float3(dot(SOLE.xyz, ax), dot(SOLE.xyz, ay), dot(SOLE.xyz, az));
 float3 bb = pow(abs(nl), 8.0); bb /= (bb.x + bb.y + bb.z);
+if (pat == 8 && forte < 0.004)
+{   // IL BRUCIATO (Scorched): era nero pece, un muro bombardato sembrava una scacchiera. Ora e' fuliggine a chiazze, cenere chiara dove il fuoco ha lavato
+    float2 su = abs(nl.z) > 0.6 ? P.xy : (abs(nl.x) > abs(nl.y) ? P.yz : P.xz); float3 f1 = ddx(P), f2 = ddy(P);
+    float2 sx = abs(nl.z) > 0.6 ? f1.xy : (abs(nl.x) > abs(nl.y) ? f1.yz : f1.xz), sy = abs(nl.z) > 0.6 ? f2.xy : (abs(nl.x) > abs(nl.y) ? f2.yz : f2.xz);
+    float fu = TB.SampleGrad(TBSampler, float3(su / 410.0, 0), sx / 410.0, sy / 410.0).b * 0.55 + TB.SampleGrad(TBSampler, float3(su / 1370.0 + 0.3, 0), sx / 1370.0, sy / 1370.0).b * 0.45;
+    c = lerp(float3(0.034, 0.030, 0.027), float3(0.185, 0.168, 0.150), smoothstep(0.635, 0.705, fu));
+}
 float dist = length(R), gr = clamp(CP / 25.0, 1.0, 3.0); bool piatto = max(bb.x, max(bb.y, bb.z)) > 0.97;
 float3 q1 = ddx(@PRECISO@), q2 = ddy(@PRECISO@), col = 0, nn = 0; float2 rm = 0; float lu = 0;
 for (int i = 0; i < 3; ++i)

@@ -815,6 +815,31 @@ void AEyeTerraFX::Beam(const FVector& From, const FVector& To, const FLinearColo
 	{
 		return;
 	}
+	// (Claude di Manu) un raggio largo che ti arriva addosso era una lama bianca su tutto lo schermo: vicino agli occhi si fa a pezzi e si assottiglia
+	const float Close = FVector::Dist(FMath::ClosestPointOnSegment(AshCenter, From, To), AshCenter);
+	if (Width > 24.f && Close < Width * 5.f && Len > 200.f)
+	{
+		const FVector Dir = D / Len;
+		for (float A = 0.f; A < Len;)
+		{
+			const float Far = FVector::Dist(From + Dir * A, AshCenter), Step = FMath::Min(Len - A, FMath::Max(60.f, Far * 0.35f));
+			const FVector Mid = From + Dir * (A + Step * 0.5f);
+			const float W = FMath::Min(Width, FMath::Max(2.f, (FVector::Dist(Mid, AshCenter) - Step * 0.4f) * 0.11f));
+			A += Step;
+			if (Far < 70.f) { continue; }
+			FEyeParticle P;
+			P.Pos = Mid;
+			P.Size = FVector(Step, W * 0.55f, W * 0.55f);
+			P.Rot = FRotationMatrix::MakeFromX(Dir).ToQuat();
+			P.Life = Life;
+			P.Gravity = 0.f;
+			P.Color = FMath::Lerp(Color, FLinearColor::White, 0.12f);
+			P.Emissive = 9.f;
+			P.Flags = Fade;
+			Spawn(P, true);
+		}
+		return;
+	}
 	FEyeParticle P;
 	P.Pos = (From + To) * 0.5f;
 	P.Vel = FVector::ZeroVector;
@@ -826,6 +851,69 @@ void AEyeTerraFX::Beam(const FVector& From, const FVector& To, const FLinearColo
 	P.Emissive = 9.f;   // (Claude di Manu) a 25 diventava una sbarra bianca: cosi' resta del suo colore
 	P.Flags = Fade;
 	Spawn(P, true);
+}
+
+void AEyeTerraFX::WaterJet(const FVector& From, const FVector& To, const FVector& Normal, bool bHit, float Width, float Dt)
+{
+	const FVector D = To - From;
+	const float Len = D.Size();
+	if (Len < 50.f) { return; }
+	const FVector Dir = D / Len;
+	const float Speed = 6200.f;
+	auto Some = [Dt](float PerSecond) { const float N = PerSecond * FMath::Min(Dt, 0.05f); return FMath::FloorToInt(N) + (FMath::FRand() < FMath::Frac(N) ? 1 : 0); };
+	for (int32 i = Some(95.f); i > 0; --i)   // l'acqua polverizzata: stretta alla gola, larga in fondo
+	{
+		FEyeParticle P;
+		P.Pos = From + Dir * FMath::FRandRange(0.f, Speed * Dt);
+		P.Vel = Dir * Speed * FMath::FRandRange(0.85f, 1.1f) + FMath::VRand() * 260.f;
+		P.Size = FVector(Width * FMath::FRandRange(0.7f, 1.25f));
+		P.Life = FMath::Clamp(Len / Speed, 0.15f, 2.f) * FMath::FRandRange(0.85f, 1.05f);
+		P.Gravity = 160.f;
+		P.Color = FLinearColor(0.62f, 0.78f, 0.84f) * FMath::FRandRange(0.85f, 1.15f);
+		P.Emissive = 0.55f;
+		P.Flags = EyeFX::Haze;
+		Spawn(P, false);
+	}
+	for (int32 i = Some(150.f); i > 0; --i)   // le gocce pesanti che si staccano e cadono
+	{
+		FEyeParticle P;
+		P.Pos = From + D * FMath::FRand() * 0.8f + FMath::VRand() * Width * 0.3f;
+		P.Vel = Dir * Speed * FMath::FRandRange(0.35f, 0.9f) + FMath::VRand() * 420.f;
+		P.Size = FVector(FMath::FRandRange(5.f, 15.f));
+		P.Life = FMath::FRandRange(0.5f, 1.3f);
+		P.Gravity = 1400.f;
+		P.Color = FLinearColor(0.45f, 0.62f, 0.70f);
+		P.Flags = Collide | AlignVel | Shrink | EyeFX::Drop;
+		Spawn(P, false);
+	}
+	if (!bHit) { return; }
+	const FVector Back = (Dir - Normal * 2.f * FVector::DotProduct(Dir, Normal)).GetSafeNormal();
+	for (int32 i = Some(26.f); i > 0; --i)
+	{
+		FEyeParticle P;
+		P.Pos = To + Normal * Width * 0.4f + FMath::VRand() * Width * 0.6f;
+		P.Vel = Back * FMath::FRandRange(300.f, 1100.f) + Normal * FMath::FRandRange(200.f, 700.f) + FMath::VRand() * 300.f;
+		P.Size = FVector(Width * FMath::FRandRange(1.2f, 2.3f));
+		P.Life = FMath::FRandRange(0.5f, 1.1f);
+		P.Gravity = 300.f;
+		P.Drag = 1.2f;
+		P.Color = FLinearColor(0.68f, 0.80f, 0.85f);
+		P.Emissive = 0.42f;
+		P.Flags = EyeFX::Haze;
+		Spawn(P, false);
+	}
+	for (int32 i = Some(90.f); i > 0; --i)
+	{
+		FEyeParticle P;
+		P.Pos = To + Normal * 20.f;
+		P.Vel = (Back * 0.6f + Normal * 0.7f + FMath::VRand() * 0.8f) * FMath::FRandRange(400.f, 1500.f);
+		P.Size = FVector(FMath::FRandRange(5.f, 13.f));
+		P.Life = FMath::FRandRange(0.6f, 1.4f);
+		P.Gravity = 1400.f;
+		P.Color = FLinearColor(0.45f, 0.62f, 0.70f);
+		P.Flags = Collide | AlignVel | Shrink | EyeFX::Drop;
+		Spawn(P, false);
+	}
 }
 
 void AEyeTerraFX::Lance(const FVector& From, const FVector& To, const FLinearColor& Color, float Width, float Life)

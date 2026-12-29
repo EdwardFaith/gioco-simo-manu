@@ -1,4 +1,5 @@
 #include "Terra/EyeSkyWar.h"
+namespace EyeHullPhotos { void Tick(AEyeSkyWar* Sky, class AEyeSurvivor* Me, float Dt); }
 #include "Terra/EyeCityShield.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeSolid.h"
@@ -578,6 +579,7 @@ void AEyeSkyWar::BeginPlay()
 		// (Claude di Simo) i pezzi fatti in Blender sopra lo scafo (dopo i cubetti: loro non diventano cubetti)
 		if (C.Parts.bModels) { C.Guns.Reset(); EyeCruiser::Guns(C.Parts, C.Guns); }
 	}
+	PlanetBounce();
 #if WITH_EDITOR
 	if (FParse::Param(FCommandLine::Get(), TEXT("EyeCruiserBake")))
 	{
@@ -1577,6 +1579,7 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
 	Time += Dt;
+	PlanetBounce();
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	const AEyeSurvivor* Player = PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
 	const FVector PlayerPos = Player ? Player->GetActorLocation() : FVector(0, 0, 3000.f);
@@ -1667,6 +1670,7 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	}
 	UpdateCargo(Dt);
 	PublishNet();
+	EyeHullPhotos::Tick(this, const_cast<AEyeSurvivor*>(Player), Dt);   // -EyeScafoTest
 	static const bool bCruiserTest = FParse::Param(FCommandLine::Get(), TEXT("EyeIncrociatoriTest"));
 	if (bCruiserTest && Player && Player->IsReady()) { CruiserTest(Dt, const_cast<AEyeSurvivor*>(Player)); }
 	static const bool bCraftTest = FParse::Param(FCommandLine::Get(), TEXT("EyeVelivoliTest"));

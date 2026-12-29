@@ -86,6 +86,8 @@ public:
 	 *  roventi che vola. Larghi da lontano, sottili dove ti passano vicino: prima erano scatole piene, da vicino lastre bianche. */
 	void Lance(const FVector& From, const FVector& To, const FLinearColor& Color, float Width, float Life);
 	void Shell(const FVector& From, const FVector& To, const FLinearColor& Color, float Speed, float Width);
+	/** (Claude di Manu) UN GETTO D'ACQUA in pressione, da chiamare a ogni fotogramma: acqua polverizzata che corre, gocce che ricadono, la spruzzata dove batte. */
+	void WaterJet(const FVector& From, const FVector& To, const FVector& Normal, bool bHit, float Width, float Dt);
 	void LightShards(const FVector& Pos, int32 Count, const FLinearColor& Color, float Speed);
 
 	/** (Claude di Manu) Chi gioca e' al chiuso dentro un incrociatore: gli scoppi della battaglia di fuori non passano le pareti (ne' luce ne' fumo).

@@ -245,7 +245,8 @@ void AEyeBeast::Ray(const FVector& M, float Width, float Hurt, const FLinearColo
 	FIntVector V; FVector End, N; float Far = 0.f;
 	const bool bHit = W->Raycast(M, Dir, 11000.f, V, End, N, Far);
 	if (!bHit) { End = M + Dir * 11000.f; }
-	if (FX)
+	if (FX && Like() == Leviathan) { FX->WaterJet(M, End, N, bHit, Width * 1.1f, Dt); }   // (acqua vera: era un raggio di luce bianco)
+	else if (FX)
 	{
 		FX->Beam(M, End, Col * 0.8f, Width * FMath::FRandRange(0.85f, 1.1f), 0.05f);
 		FX->Beam(M, End, FLinearColor(1.f, 1.f, 1.f), Width * 0.4f, 0.05f);
