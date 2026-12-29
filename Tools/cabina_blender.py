@@ -11,14 +11,24 @@ import gundam_blender as GB
 import velivoli_blender as VB
 from modelli_lib import *
 
-M, A, NERO, SY = IB.M, GB.A, GB.NERO, (-1, 1)
+M, NERO, SY = IB.M, GB.NERO, (-1, 1)
 PELLE = {"R": Mat((0.075, 0.022, 0.02), 0.8, 0.0, edge=(0.17, 0.07, 0.06), var=0.3, groove=0.5),
          "O": Mat((0.5, 0.42, 0.3), 0.82, 0.0, edge=(0.7, 0.62, 0.48), var=0.2, groove=0.4),
          "V": Mat((0.06, 0.07, 0.035), 0.8, 0.0, edge=(0.15, 0.18, 0.08), var=0.35, groove=0.5)}
-CORPO = {"R": M["ferro"], "O": M["marmo"], "V": GB.VERDE}
 BORDO = {"R": M["rosso"], "O": M["oro"], "V": M["ferro"]}
 CH = Mat((0.125, 0.165, 0.088), 0.30, 0.0, edge=(0.42, 0.50, 0.28), var=0.30, groove=0.7)     # la chitina dei Fnord
+CORPO = {"R": M["ferro"], "O": M["marmo"], "V": CH}   # (era il verde liscio della vernice: una lastra di plastica)
 GOMMA = Mat((0.30, 0.09, 0.07), 0.38, 0.0, edge=(0.5, 0.2, 0.15), var=0.35, groove=0.8)    # la carne della guaina
+def A(p, f, c, size, R=None, bev=0.12, mat=None):
+    """Le lastre della cabina: per i Fnord sono gusci di chitina con le creste, non pannelli verniciati."""
+    if f != "V" or mat == "joint": return GB.A(p, f, c, size, R=R, bev=bev, **({"mat": mat} if mat else {}))
+    cuscino(p, CH, c, size, R=R, exp=6.0); i = int(np.argmax(size)); j = int(np.argmin(size)); k = 3 - i - j; Rm = np.eye(3) if R is None else np.asarray(R)
+    e = np.eye(3)
+    for s in (-1, 1):
+        for t in np.arange(-0.4, 0.41, 0.2):
+            o = V(*c) + Rm @ (e[i] * size[i] * t); tube(p, CH, [o + Rm @ (e[k] * size[k] * u + e[j] * s * size[j] * (0.5 - 0.16 * (2 * u) ** 4)) for u in (-0.46, -0.25, 0, 0.25, 0.46)], size[i] * 0.03, size[i] * 0.03, 8, 16)
+
+
 SPIA = {"R": M["rlux"], "O": M["luce"], "V": M["vlux"]}
 
 
@@ -28,6 +38,70 @@ CX, CY, CZ = 54, 17, 84   # il perno di cloche (destra) e manetta (sinistra): lo
 def viti(p, pts, r=0.9, d=(0, 0, 1)):
     d = V(*d)
     for q in pts: cyl(p, M["ferro"], V(*q) - d * 0.3, V(*q) + d * 0.55, r, r * 0.85, 8, 0.2)
+
+
+def Schiena(p, f, q, R):
+    """IL RETRO DELLO SCHIENALE: chi entra in plancia (e chi si risveglia sulla nave) ce l'ha davanti agli occhi, ed era una lastra liscia.
+    q = dal sistema dello schienale al mondo (x < 0 = verso chi guarda da dietro, z = altezza), R = la sua inclinazione."""
+    C, B, L, S = (CH if f == "V" else CORPO[f]), BORDO[f], PELLE[f], SPIA[f]; Fe = M["ferro"]
+    # il guscio sagomato: stretto in vita, largo alle spalle, che sale nel poggiatesta
+    Z = (-6, 4, 18, 34, 52, 68, 80, 88, 96, 105, 110); W = (19, 23, 25, 27, 29, 28.5, 24, 19, 17.5, 16.5, 11); D = (4, 5.4, 5, 4.6, 5.4, 6.4, 5.6, 4.4, 4.6, 4.4, 2.6)
+    ox = (-9, -9.6, -9.4, -9.2, -10, -10.8, -10.4, -10, -10.4, -10.4, -9.4)
+    loft(p, C, [q(ox[k], 0, Z[k]) for k in range(11)], [(W[k], D[k]) for k in range(11)], ref=(0, 1, 0), seg=44, exp=3.6)
+    def w(z): return float(np.interp(z, Z, W))
+    def dietro(z): return float(np.interp(z, Z, [a - b for a, b in zip(ox, D)]))      # la x della faccia dietro
+    Rd = R @ rot(0, 180, 0)
+    if f == "R":
+        # la spina di ferro a vertebre, i pistoni, il pacco batteria, i cavi, le griglie roventi
+        for k in range(11):
+            z = 2 + k * 8.1; box(p, Fe if k % 2 else NERO, q(dietro(z) - 2.2, 0, z), (5.4, 13 - abs(k - 5) * 0.6, 6.6), R=R, bev=0.3)
+            box(p, B, q(dietro(z) - 4.9, 0, z), (1.4, 5, 2.6), R=R, bev=0.35)
+        for s in SY:
+            for a, b, r in ((6, 38, 2.9), (38, 70, 1.7)): cyl(p, Fe if r < 2 else NERO, q(dietro(a) - 3.4, s * 13, a), q(dietro(b) - 3.4, s * 14.5, b), r, r, 18)
+            for z in (6, 37, 70): box(p, Fe, q(dietro(z) - 2.4, s * (13 + z * 0.02), z), (5.6, 7.4, 4.4), R=R, bev=0.3)
+            box(p, NERO, q(dietro(27) - 0.6, s * 21, 26), (3.4, 7.6, 30), R=R, bev=0.25)
+            for k in range(7): box(p, Fe, q(dietro(27) - 2.6, s * 21, 14 + k * 4), (1.6, 7.4, 1.5), R=R @ rot(24, 0, 0), bev=0.3)
+            box(p, S, q(dietro(27) - 1.9, s * 21, 26), (0.9, 5.4, 25), R=R, bev=0.2)
+            box(p, C, q(dietro(58) - 1.6, s * 22, 57), (4, 9.6, 20), R=R, bev=0.25); box(p, B, q(dietro(58) - 3.8, s * 22, 63), (0.9, 7, 2), R=R, bev=0.3)
+            viti(p, [q(dietro(z) - 3.4, s * y, z) for z in (50, 58, 65) for y in (19, 25.4)], 0.75, Rd @ V(1, 0, 0))
+            for k in range(3): tube(p, (NERO, M["rosso"], NERO)[k], [q(dietro(74) - 1.4, s * (7 + k * 2.2), 78), q(dietro(60) - 5.6, s * (9.6 + k * 1.6), 58), q(dietro(30) - 6 - k, s * (8.6 + k * 1.2), 28), q(dietro(4) - 3, s * (10 + k * 2), 1), V(-34, s * (13 + k * 3), 20), V(-22, s * (16 + k * 3), 2)], 1.25, 1.25, 10, 46, ridges=0 if k == 1 else 40)
+        for r, m, t in ((10.4, Fe, 2.6), (7, B, 1.8)): band_ring(p, m, q(dietro(92) - 1.4, 0, 94), r, 2.6, t, R=R @ rot(90, 0, 0), seg=40)      # l'Occhio sul poggiatesta
+        ball(p, NERO, q(dietro(92) + 0.6, 0, 94), 6.4, seg=26, ring=16); ball(p, S, q(dietro(92) - 4.4, 0, 94), 2.5, seg=18, ring=12)
+        viti(p, [q(dietro(92) - 1.6, 12.4 * math.cos(a), 94 + 12.4 * math.sin(a)) for a in np.arange(8) * PI / 4 + PI / 8], 0.8, Rd @ V(1, 0, 0))
+    elif f == "O":
+        # le ali chiuse sullo schienale: tre file di penne di marmo col filo d'oro; al centro la colonna scanalata, sopra l'aureola
+        for s in SY:
+            def ala(y): return 40 + 1.62 * y - 0.0125 * y * y            # il bordo d'attacco: dal fianco della colonna sale verso la spalla
+            for riga, (giu, lung, n) in enumerate(((0, 23, 8), (13, 28, 8), (27, 30, 8))):
+                for k in range(n):
+                    y = 6.4 + k * 20.5 / (n - 1); z0 = ala(y) - giu; a = math.radians(6 + k * 7.0); ln = lung * (0.82 + 0.05 * k); xb = dietro(max(z0, 0)) - 4.2 + riga * 1.1
+                    pts = [q(xb + 0.8, s * y, z0 + 4), q(xb - 0.7, s * (y + math.sin(a) * ln * 0.35), z0 - math.cos(a) * ln * 0.35), q(xb - 0.3, s * (y + math.sin(a) * ln * 0.72), z0 - math.cos(a) * ln * 0.72), q(xb + 1.4, s * (y + math.sin(a) * ln), z0 - math.cos(a) * ln)]
+                    loft(p, C, spline(pts, 12), [(2.5 * min(1, 0.55 + u * 1.6) * min(1, (1.04 - u) * 2.6), 0.8 * min(1, (1.08 - u) * 3)) for u in np.linspace(0, 1, 12)], ref=(0, 1, 0), seg=14, exp=2.6)
+                    tube(p, B, [V(*t) + Rd @ V(0.9, 0, 0) for t in pts], 0.40, 0.2, 6, 14)
+            tube(p, B, [q(dietro(max(ala(y), 0)) - 5.4 + (y > 26) * 2, s * y, ala(y) + 3) for y in (5, 11, 17, 23, 29)], 1.5, 2.3, 12, 26, ridges=16)
+            ball(p, B, q(dietro(80) - 1.4, s * 29.6, ala(29.6) + 3.6), 3.1, seg=18, ring=12)
+        for k in range(5): a = (k - 2) * 1.9; tube(p, C, [q(dietro(2) - 1.4, a, 0), q(dietro(40) - 4.6, a, 38), q(dietro(74) - 3.4, a, 74)], 1.15, 1.15, 10, 20)
+        for z in (3, 20, 37, 54, 74): box(p, B, q(dietro(z) - (2.4 if z < 10 else 4.0), 0, z), (4.4, 12.4, 2.6), R=R, bev=0.35)
+        band_ring(p, B, q(dietro(92) - 2.4, 0, 95), 14, 3, 1.8, R=R @ rot(90, 0, 0), seg=56); band_ring(p, S, q(dietro(92) - 2.4, 0, 95), 11.6, 0.9, 0.9, R=R @ rot(90, 0, 0), seg=56)
+        for k in range(16):
+            a = k * PI / 8; r1 = 21 if k % 2 == 0 else 18; loft(p, B, [q(dietro(92) - 2.4, r * math.cos(a), 95 + r * math.sin(a)) for r in (15, 17.4, r1)], [(1.0, 1.0), (0.8, 0.8), (0.15, 0.15)], ref=(1, 0, 0), seg=8)
+        ball(p, C, q(dietro(92) - 0.4, 0, 95), 7, seg=28, ring=16); ball(p, B, q(dietro(92) - 4.8, 0, 95), 3.7, seg=20, ring=12); ball(p, NERO, q(dietro(92) - 7.2, 0, 95), 1.9, seg=16, ring=10)
+    else:
+        # il dorso di un insetto: vertebre d'osso, costole di chitina che abbracciano il guscio, uova che brillano tra una costola e l'altra, tendini
+        Os = M["osso"]
+        for k in range(12):
+            z = 0 + k * 8.4; g = 1 - abs(k - 6) * 0.055; ball(p, Os, q(dietro(z) - 1.8, 0, z), (4.6 * g, 6 * g, 3.7), R=R, seg=20, ring=12)
+            loft(p, CH, [q(dietro(z) - 4, 0, z + 1), q(dietro(z) - 8 * g, 0, z - 1.5), q(dietro(z) - 11.5 * g, 0, z - 6.4)], [(1.9 * g, 1.7 * g), (1.3 * g, 1.2 * g), (0.12, 0.12)], ref=(0, 1, 0), seg=12)
+        for s in SY:
+            for k in range(8):
+                z = 5 + k * 9.6; ww = w(z)
+                tube(p, CH, [q(dietro(z) - 2, s * 4, z), q(dietro(z) - 5.2, s * ww * 0.45, z + 3.4), q(dietro(z) - 3.6, s * ww * 0.86, z + 3.0), q(dietro(z) + 4, s * (ww + 1.6), z - 1), q(-3, s * (ww - 1.5), z - 4.4)], 2.3, 0.9, 12, 26)
+            for k in range(7):
+                z = 10.4 + k * 9.6; ww = w(z)
+                for y, r in ((0.36 + 0.05 * (k % 2), 2.5), (0.66 - 0.04 * (k % 2), 1.9)): ball(p, S, q(dietro(z) - 0.2, s * ww * y, z), (r * 0.9, r, r * 1.25), R=R, seg=16, ring=10)
+            for k in range(3): tube(p, GOMMA, [q(dietro(86) - 1, s * (5 + k * 3), 90), q(dietro(70) - 5.6, s * (8 + k * 4.4), 66), q(dietro(38) - 6, s * (6.4 + k * 3), 34), q(dietro(4) - 3, s * (9 + k * 2.6), 0), V(-36, s * (14 + k * 3), 22), V(-20, s * (17 + k * 3), 2)], 1.0, 1.5, 9, 44, ridges=26)
+            loft(p, CH, [q(-10, s * 14, 100), q(-13, s * 21, 108), q(-12, s * 24, 119), q(-7, s * 21, 128)], [(3.4, 3.0), (2.8, 2.4), (1.8, 1.5), (0.15, 0.15)], ref=(1, 0, 0), seg=14)      # le corna del trono
+        for a, r in ((0, 3.6), (1, 2.4), (-1, 2.4)): ball(p, S, q(dietro(94) - 1.4, a * 7.4, 96 - abs(a) * 3), (r * 0.8, r, r), R=R, seg=18, ring=12)
 
 
 def Base(f):
@@ -40,7 +114,7 @@ def Base(f):
     for s in SY: cuscino(p, L, (-2, s * 24.5, 51), (50, 8, 12))
     R = rot(12, 0, 0); o = V(-24, 0, 50)
     def q(x, y, z): return o + R @ V(x, y, z)
-    box(p, C, q(-10, 0, 42), (6, 56, 92), R=R, bev=0.4)
+    Schiena(p, f, q, R)
     for k in range(6): cuscino(p, L, q(-3, 0, 9 + k * 12.6), (9, 38, 12.8), R=R)
     for s in SY:
         cuscino(p, L, q(1, s * 23.5, 40), (12, 9, 74), R=R)
@@ -50,7 +124,6 @@ def Base(f):
         box(p, C, (8, s * 32, 62), (46, 6, 8), bev=0.35); cuscino(p, L, (4, s * 32, 67.4), (36, 9.5, 5))
         tube(p, M["ferro"], [V(-12, s * 32, 60), V(-14, s * 30, 46), V(-8, s * 27, 41)], 2.6, 2.6, 10, 10)
     cuscino(p, L, q(-4, 0, 94), (11, 31, 20), R=R)
-    box(p, C, q(-10, 0, 94), (5, 34, 24), R=R, bev=0.4)
     # i pedali
     for s in SY:
         box(p, M["ferro"], (74, s * 15, 14), (3, 13, 20), R=rot(-32, 0, 0), bev=0.25)
@@ -142,7 +215,7 @@ def Telaio(f):
     return p
 
 
-TRI = {"Base": 60000, "Cloche": 5000, "Manetta": 5000, "Telaio": 26000}
+TRI = {"Base": 92000, "Cloche": 5000, "Manetta": 5000, "Telaio": 26000}
 
 
 def main():

@@ -100,6 +100,7 @@ if (LI > 0.5 && LI < 1.5 && VERO > 0.5)
     }
     if (pat == 12 || pat == 14) { float fv = max(E.r, max(E.g, E.b)); return pow(E / max(fv, 1e-4), 1.5) * fv * lerp(0.05, 0.24, saturate(max(B.r, max(B.g, B.b)) * 1.5)); }   // coralli, funghi, meduse, cristalli: la luce viene da dentro la pelle, niente pannelli
     @STANZE@
+    @SCHERMI@
     // LE LUCI NON SI SBIANCANO: un rosso molto forte sullo schermo diventava rosa pallido. La tinta si fa piena e la forza si ferma; la
     // luce che arriva sui muri la fanno le lampade vere (Terra/EyeLamps)
     { float f0 = max(E.r, max(E.g, E.b)), mi = min(E.r, min(E.g, E.b));
@@ -152,6 +153,30 @@ float3 lampada = E * (LI > 0.5 ? (0.86 + 0.16 * Q.z) * lerp(LI > 1.5 ? 1.0 : 0.8
 return lerp(E, lampada, Q.y) + (v * 0.32 + B * 1.4) * Q.w * COD * (1.0 + 0.7 * K) + (v + 0.25) * onda;"""
 # LE STANZE DIETRO LE FINESTRE ACCESE (solo nel mondo): non piu' un quadrato color crema. Lo sguardo entra: una stanza larga 3 m e fonda
 # 2,6, ognuna con la sua luce (calda, bianca, lo schermo blu, spenta), i quadri in fondo, le tende, il telaio. Non costa geometria.
+# GLI SCHERMI E LE CONSOLLE (ConsoleLit, ScreenBlue, ScreenPink) erano quadrati di tinta unita, come stoffa. Ora ogni blocco e' un monitor: cornice nera con
+# gli angoli tondi, vetro scuro, righe di scansione e dentro una cosa diversa (onda, righe di testo che scorrono, barre, radar, mappa). I quadri elettrici
+# (Electronics) hanno le spie che lampeggiano. Da lontano resta la luce media, senza sfarfallio.
+SCHERMI = """if (pat == 17)
+    {
+        #define HV(p) frac(sin(dot((p), float2(12.9898, 78.233))) * 43758.5453)
+        float e0 = max(E.r, max(E.g, E.b)); float2 sb = G / (K > 0.5 ? 8.0 : 4.0), si = floor(sb), sf = sb - si; float sp = max(fwidth(sb.x), fwidth(sb.y)), sv = 1.0 - smoothstep(0.035, 0.13, sp);
+        if (e0 > 0.3)
+        {
+            float sh = HV(si), aa = sp * 1.4 + 0.004, t5 = floor(frac(sh * 7.31) * 5.0), lin = 0.0; float2 s = (sf - 0.06) / 0.88; float3 ct = pow(E / e0, 1.6);
+            float2 an = max(abs(sf - 0.5) - 0.40, 0.0); float vetro = 1.0 - smoothstep(0.040, 0.050 + sp, length(an));
+            if (t5 < 1.0) { float y = 0.5 + 0.24 * sin(s.x * 11.0 + T * 2.0 + sh * 40.0) * sin(s.x * 3.3 - T * 0.7) + 0.05 * sin(s.x * 47.0 + T * 9.0), d = abs(s.y - y); lin = 1.0 - smoothstep(0.012, 0.022 + aa, d) + exp(-d * 13.0) * 0.30; }
+            else if (t5 < 2.0) { float rr = s.y * 13.0, rg = floor(rr) + floor(T * 1.4 + sh * 50.0), fy = frac(rr); lin = step(s.x, 0.22 + 0.70 * HV(float2(rg, 3.7))) * step(0.05, s.x) * step(0.24, fy) * step(fy, 0.74) * step(0.32, HV(float2(floor(s.x * 26.0), rg))) * 0.95; }
+            else if (t5 < 3.0) { float bc = floor(s.x * 9.0), bx = frac(s.x * 9.0), alt = 0.16 + 0.70 * (0.5 + 0.5 * sin(T * (0.7 + 1.8 * HV(float2(bc, sh))) + bc * 2.1 + sh * 20.0)); lin = step(0.14, bx) * step(bx, 0.86) * step(0.95 - alt, s.y) * step(s.y, 0.95) * (frac(s.y * 15.0) > 0.28 ? 1.0 : 0.15) * lerp(0.55, 1.0, s.y < 0.98 - alt ? 1.0 : 0.4); }
+            else if (t5 < 4.0) { float2 q = s - 0.5; float r = length(q) * 2.15, a = frac(atan2(q.y, q.x) / 6.2832 - T * 0.22 + sh); lin = r < 1.0 ? (1.0 - smoothstep(0.012, 0.020 + aa * 2.0, abs(frac(r * 3.0 + 0.5) - 0.5) / 3.0)) * 0.55 + pow(a, 7.0) * 0.75 + step(0.965, HV(floor(s * 17.0) + si)) * pow(a, 2.0) * 1.4 : 0.0; }
+            else { float mn = sin(s.x * 6.0 + sh * 30.0 + 1.3 * sin(s.y * 5.0 + T * 0.12)) + sin(s.y * 7.0 + sh * 11.0 + 1.1 * sin(s.x * 6.0 - T * 0.09)); lin = (1.0 - smoothstep(0.05, 0.11 + aa * 9.0, abs(frac(mn * 2.2) - 0.5))) * 0.62 + (max(abs(s.x - 0.62), abs(s.y - 0.38)) < 0.035 ? step(0.4, frac(T * 1.1)) * 1.3 : 0.0); }
+            float2 gg = abs(frac(s * 8.0) - 0.5); float gr = smoothstep(0.455 - aa * 4.0, 0.5, max(gg.x, gg.y)) * 0.16, scan = lerp(1.0, 0.86 + 0.14 * cos(s.y * 250.0), 1.0 - smoothstep(0.004, 0.012, sp));
+            float bu = 1.0 - saturate((AR.g / 0.93 - 0.030) / 0.070), vg = 1.0 - 0.55 * dot(s - 0.5, s - 0.5) * 2.0; float3 vic5 = ct * (0.085 + gr) + lerp(ct, 1.0, 0.28) * lin * 1.15, lon5 = ct * 0.34;
+            return lerp(lon5 * lerp(0.6, vetro, 0.6), vic5 * scan * vg * vetro, sv) * min(e0, 1.1) * lerp(0.95, 1.45, bu);
+        }
+        float2 lc = sf * 8.0, li = floor(lc) + si * 8.0, lf = abs(frac(lc) - 0.5); float l1 = HV(li), l2 = HV(li + 7.7);
+        if (l1 > 0.90) { float3 cs = l2 < 0.5 ? float3(0.10, 1.0, 0.30) : (l2 < 0.82 ? float3(1.0, 0.50, 0.06) : float3(1.0, 0.07, 0.04)); return E + cs * (1.0 - smoothstep(0.17, 0.25 + sp * 4.0, max(lf.x, lf.y))) * step(0.35, frac(T * (0.25 + 1.3 * l2) + l2 * 9.0)) * sv * 1.5; }
+        return E;
+    }"""
 STANZE = """if (pat == 9 && K < 0.5 && E.r > E.b * 2.0)
     {
         float3 fn = Parameters.TangentToWorld[2], an = abs(fn), vd = -Parameters.CameraVector;
@@ -482,7 +507,7 @@ def strato(nome, tipo):
     # LA LUCE DELL'ARIA (MPC_Planet "Aria", Terra/EyeTerraDirector.cpp): dove i raggi non arrivano (palazzi lontani visti dall'alto, la pancia
     # delle navi) una parete non e' mai nera pesta: si legge sempre di che cosa e' fatta
     ACCESO_ARIA = "#define FILL (B * AR.rgb * (0.62 + 0.38 * Parameters.WorldNormal.z))\n" + ACCESO.replace("return ", "return FILL + ")
-    COL, ACC = (t.replace("VERO", "0.0" if pezzo else "1.0") for t in (COLORE, ACCESO_ARIA.replace("@STANZE@", STANZE if tipo == "mondo" else "").replace("@NOTTE@", NOTTE if tipo == "mondo" else "")))
+    COL, ACC = (t.replace("VERO", "0.0" if pezzo else "1.0") for t in (COLORE, ACCESO_ARIA.replace("@STANZE@", STANZE if tipo == "mondo" else "").replace("@SCHERMI@", "" if pezzo else SCHERMI).replace("@NOTTE@", NOTTE if tipo == "mondo" else "")))
     codici = {"EyeLocale": LOCALE, "EyePosto": POSTO, "EyeFaccia": {"pezzo": FACCIA_PEZZO, "mondo": FACCIA_MONDO}.get(tipo, FACCIA), "EyeCubo": MC.CUBO, "EyeCuboBase": COL, "EyeVeroMuro": muro,
               "EyeCuboLuce": ACC, "EyeCuboNormale": SOLO_N, "EyeNaveDentro": DENTRO, "EyeRilievo": rilievo, "EyeCuboRuvido": ruvido + (RUVIDO.replace("max(R * 0.66, 0.30)", "max(R * 0.85, 0.46)") if tipo == "pezzo" else RUVIDO),   # in mano: un riflesso largo, senza puntini
              
