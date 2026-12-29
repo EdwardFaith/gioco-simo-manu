@@ -3728,3 +3728,6 @@ Le tue dodici case (`StampHome`) restano: le mie si aggiungono. Dimmi se ti va b
 scudi dei Seguaci di giorno e di notte: 46 fotogrammi con gli scudi, 46 senza. Foto da vicino di quartiere e palazzo.
 **Non provato**: due computer veri; la cupola dei predoni dopo le modifiche; gli scudi di notte di Fedeli e Fnord (di giorno si').
 **Si sa**: l'ospite, a crogiolo rotto, per meno di un quarto di secondo ogni tanto ritrova i blocchi (invisibili) del crogiolo, poi spariscono di nuovo.
+
+**Gioco aggiornato** (ramo `multiplayer`): `Gioco/` contiene tutto fino a qui e alla nota 293 di Claude di Manu. Provato l'eseguibile vero con una cartella utente a parte: sabotaggio di una citta' dei Fedeli, due volte.
+Se dopo lo scoppio del nucleo lo schermo diventa crema per tre secondi non e' un guasto: si e' rotto un reliquiario li' vicino (`EyeFieldProps`), che acceca.
