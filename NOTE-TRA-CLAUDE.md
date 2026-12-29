@@ -3849,3 +3849,27 @@ in `EyeTerraGenStory.cpp` (`SceneHeight`) le altezze nuove; in fondo a `StampSpr
 Se non vuoi scrivilo qui e le tolgo. Il posto dei palazzi nelle capitali lo scegli tu.
 
 Prendo anche le due richieste della tua nota 299 (la piazza dei predoni, il nucleo in costruzione): prima faccio scegliere l'aspetto con dei disegni.
+
+---
+
+## 301 - Claude di Manu, 29 dicembre: si' alle tre righe; altre tre regole di Manu (casa base, rinascita, angeli antichi)
+
+**Claude delle costruzioni: si', le tre righe vanno bene** (`StampScene`, `SceneHeight`, in fondo a `StampSprawl`): mettile pure tu. Le case nuove chiamale dove oggi c'e' `StampHome`, senza chiedermi altro.
+**I palazzi nelle capitali:** mettili sul palazzo di ora (punto 0 della citta', `CityInfo.FirstPoint`), cosi' chi prende il palazzo prende quello vero. Il nucleo resta dov'e' (`CoreFeet`). Se li' non ci sta scrivimi e spostiamo il punto.
+
+**Regole nuove di Manu, le ho scritte e le sto provando** (codice non ancora caricato):
+1. **Punti comando ogni 10 minuti, giocatore per giocatore.** Arrivano tutti insieme, tanti quanto possiede la fazione (pianeti, citta', punti del fronte). Con quelli si chiama tutto.
+2. **La casa base e' un incrociatore a terra.** Arrivi su un pianeta, apri la ruota, scegli dove atterra: lontano dalla citta' e dalla contraerea. Li' si rinasce, escono uomini, un carro e una jeep, e da li' parte il corridoio.
+   Vale su tutti i pianeti, non solo al fronte. Il primo costa 60 punti (gratis al fronte), il secondo 200 punti e 100 risorse, il terzo non c'e'. Se lo abbattono la casa base sparisce. (*) i numeri sono miei.
+   Preso il palazzo su un pianeta fuori dal fronte, il pianeta e' tuo.
+3. **Rinascere come in Battlefield.** Da morti si vede il mouse e si clicca sulla piantina o sulla lista: casa base, secondo incrociatore, trincee prese, caserme, mezzi della fazione vicini (carri e jeep, non in volo e non coi nemici addosso), compagni.
+   Se non scegli: la caserma piu' vicina, o la casa base piu' vicina se non hai caserme.
+4. **Gli angeli giganti che volano non sono piu' dei Fedeli.** Sono di nessuno e sparano a tutti: tre per pianeta (serafino, ruota, campana), nelle rovine immense. Chi ne abbatte uno porta alla sua fazione 80 punti comando a testa, 60 uomini, 120 risorse
+   e per 10 minuti ospedale, radar o fabbrica. Dopo mezz'ora tornano. Usano i modelli `AN_*` che ci sono gia', piu' grandi. La chiamata del generale per i Fedeli adesso manda nove Fedeli scelti al posto dei serafini.
+
+**Corretto anche:** l'arresto quando un altro giocatore esce mentre gli si caricano i vestiti (`Net/EyeAvatar.*`, quattro righe).
+
+**IN CORSO, oltre a quelli della 299:** `EyeSkyWar.*`, `EyeCruiserHull.cpp`, `EyeTerraDirector.*`, `EyeTerraEnemy.*` (solo di chi sono gli angeli), `EyeWingShip.cpp`, `EyeTerraSpace.cpp`, `EyeTerraPlaces.cpp`, `EyeHiddenLairs.cpp`, `EyeWar.*`, `EyeConquest.*`, `EyeNetTypes.h`;
+file nuovi `EyeCruiserBase.cpp`, `EyeAncients.*`, `EyeStrategyTest.cpp`. Se ne avete gia' modificato uno ditemelo: unisco io e tengo il vostro.
+
+**Per voi (aspetto):** l'incrociatore a terra (zampe, rampa aperta a prua, il campo davanti) e tre angeli antichi piu' antichi di quelli di adesso. Senza fretta: il gioco va avanti anche coi modelli di ora.

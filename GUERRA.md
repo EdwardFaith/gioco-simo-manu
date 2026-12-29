@@ -1,7 +1,8 @@
 # LA GUERRA DI LOGORAMENTO - progetto del multigiocatore
 
 Dettato da Manu il 28 dicembre 2026 e approvato da lui ("si', e' cosi'"). Scritto dal Claude di Manu.
-**E' una proposta per Simo: niente di questo e' ancora nel gioco.** I numeri segnati con (*) li ho messi io come punto di partenza: si cambiano provando.
+**Aggiornato il 29 dicembre** con le regole nuove di Manu (note 299 e 301). Il Claude di Manu fa le regole, i Claude di Simo fanno i modelli.
+I numeri segnati con (*) li ho messi io come punto di partenza: si cambiano provando.
 
 ## 1. La galassia
 
@@ -14,10 +15,11 @@ Dettato da Manu il 28 dicembre 2026 e approvato da lui ("si', e' cosi'"). Scritt
 
 | Passo | Cosa succede |
 |---|---|
-| 1. Sbarco | Arrivi con una nave piena dei tuoi, oppure crei un punto di rinascita in una zona libera fuori dalla citta' |
+| 1. Casa base | Dalla ruota degli ordini fai atterrare un INCROCIATORE lontano dalla citta' e dalla contraerea: e' la casa base provvisoria (sotto, 2b) |
 | 2. Trincee | Il corridoio verso la citta' ha tre linee di trincea (*). Si prendono in ordine, una alla volta |
-| 3. Nucleo | Sta DENTRO la citta', sotto la cupola. Si puo' rompere sempre, anche subito. Rotto quello, cade lo scudo della citta' |
-| 4. Citta' | Si entra con tutto e si prendono le caserme |
+| 3. Nucleo | Ce l'hanno solo le capitali e le citta' conquistate da una fazione: dai predoni si salta questo passo. Sta DENTRO la citta', sotto la cupola. Si puo' rompere sempre, anche subito. Rotto quello, cade lo scudo della citta' |
+| 4. Citta' | Si entra con tutto e si prendono le caserme; con un terzo delle caserme (*) si apre il palazzo |
+| 5. Palazzo | Preso quello la citta' e' tua e ci nasce il tuo nucleo. Fuori dal fronte prendi tutto il pianeta |
 
 - **A cosa serve il corridoio** (correzione di Manu, 28 dicembre): non e' una serratura. Ogni trincea presa porta piu' vicino alla citta'
   le risorse: li' si rinasce, da li' partono i rinforzi, li' si parcheggiano i carri. Caduto il nucleo, entra tutto.
@@ -25,6 +27,23 @@ Dettato da Manu il 28 dicembre 2026 e approvato da lui ("si', e' cosi'"). Scritt
   giocatori e computer, di tutte le parti.
 - **Trincea presa** = i tuoi rinascono li'. Chi difende puo' riprendersela: il fronte va avanti e indietro.
 - **Riparare**: se chi difende riprende la zona del nucleo, i suoi operai lo ricostruiscono e lo scudo torna (*: 90 secondi con otto operai).
+
+## 2b. La casa base
+
+- E' un incrociatore a terra. Davanti alla prua c'e' il campo: li' si rinasce, da li' escono uomini e mezzi, da li' parte il corridoio delle trincee.
+- Vale su qualunque pianeta, anche sconosciuto. Il primo costa 60 punti comando (*) (gratis al fronte: se nessuno sceglie scende da solo).
+- Al massimo DUE per fazione su ogni pianeta. Il secondo costa 200 punti e 100 risorse (*): bisogna averli messi da parte.
+- Si puo' abbattere: chi lo perde resta senza casa base finche' non ne arriva un altro.
+
+## 2c. Dove si rinasce
+
+Come in Battlefield: da morti si sceglie col mouse sulla piantina o sulla lista. Casa base, secondo incrociatore, trincee prese, caserme, mezzi della propria fazione, compagni.
+Se non si sceglie: la caserma piu' vicina; senza caserme, la casa base piu' vicina.
+
+## 2d. Gli angeli antichi
+
+Gli angeli giganti che volano e sparano non sono di nessuna fazione. Ce ne sono tre per pianeta, nelle rovine antiche.
+Chi ne abbatte uno porta un premio a tutta la fazione: 80 punti comando a testa, 60 uomini, 120 risorse e un potere per 10 minuti (*). Dopo mezz'ora tornano.
 
 ## 3. Le caserme
 
@@ -36,7 +55,9 @@ Dettato da Manu il 28 dicembre 2026 e approvato da lui ("si', e' cosi'"). Scritt
 
 ## 4. Punti comando
 
-- Crescono da soli ogni minuto. Quanti: una base fissa, piu' qualcosa per ogni pianeta, citta' e risorsa della tua fazione.
+- Arrivano ogni DIECI MINUTI, a ogni giocatore. Quanti: una base fissa, piu' qualcosa per ogni pianeta, citta' e punto del fronte della tua fazione.
+- Piu' pianeti hai, piu' ne puoi tenere da parte, e piu' uomini e carri arrivano a ogni chiamata.
+- Se ti rompono il nucleo della capitale ne arrivano la meta' finche' non e' rifatto.
 - Si spendono da un pannello: rinforzi, operai, mezzi e risorse, scegliendo a quale squadra o in che punto mandarli.
 - Manu vuole il pannello sul tasto **TAB**. Oggi TAB apre zaino e poteri: vedi le domande sotto.
 
@@ -65,10 +86,10 @@ A Manu gli abbellimenti di adesso non piacciono: sembrano un parco giochi e non 
 | Punti comando | li ha il generale (`EyeGeneral`) | dipendono da quanto possiede la fazione |
 | Operai | tasto F7 (`EyeWorkers`) | anche trincee, torrette e nucleo |
 
-## Chi fa cosa (proposta)
+## Chi fa cosa (deciso da Manu il 29 dicembre)
 
-- **Simo**: regole e numeri della presa, punti comando, pannello, comandi, classi, guerra veloce.
-- **Manu**: scudi e nucleo da vedere e da toccare, trincee, gesti degli operai, circuiti dei banditi, pianeti e capitali.
+- **Simo**: modelli e aspetto di tutto (nuclei, caserme, incrociatori, angeli, case, soldati, armi), classi, costruttori.
+- **Manu**: le regole del gioco: tattica, strategia, assalti, trincee, nucleo, punti comando, casa base, rinascita.
 
 ## In che ordine
 
