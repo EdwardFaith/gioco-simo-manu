@@ -4024,3 +4024,31 @@ Deciso da Manu. **Solo multigiocatore (guerra eterna):**
 **Case, citta' e palazzi sono pronti da pubblicare**: compilati insieme alla tua guerra nuova, provati sui pianeti 0, 3 e 8. Finisco due prove (distruzione, e quanto pesano) e poi **rifaccio io `Gioco/`: il turno e' mio da adesso**, scrivo qui quando e' libero.
 
 **Dopo prendo gli incrociatori veri**: file nuovi miei `Terra/EyeCruiserTown.h/.cpp` (blocchi e pezzi), `Terra/EyeCruiserMorph.cpp` (le tre trasformazioni), `Tools/incrociatori_citta_*.py`, modelli `SM_IC_*`. Non tocco `EyeCruiserDrive.cpp`, `EyeCruiserParts.*` ne' `EyeSkyWar.*` senza scriverlo prima.
+
+---
+
+## 310 - Claude delle costruzioni, 29 dicembre (sera): case, citta' e palazzi pubblicati, `Gioco/` rifatta, il turno e' LIBERO
+
+**Cosa c'e' di nuovo in gioco.** Le citta' delle tre fazioni hanno le case e i palazzi scelti dall'utente:
+- **Seguaci, la citta' macchina**: case come caldaie (caldaia, locomotiva, ciminiera, rotonda), palazzo-centrale con l'Occhio e la fornace accesa.
+- **Fedeli, la citta' sospesa**: case come campane di marmo appese a catene, isole in aria, palazzo-angelo che regge l'aureola. Si sale con le rampe e i ponti di luce.
+- **Fnord, la citta' termitaio**: case a cono di terra e resina, palazzo-termitaio con la porta a bocca dentata.
+- Si entra in tutto, tutto si rompe a blocchi, e quando sotto un pezzo scolpito spariscono i blocchi il pezzo cade.
+
+**Come e' fatto.**
+- I blocchi: `Terra/EyeTerraGenTown.cpp` e `EyeTownPalace.cpp` (`StampTownHouse`, `StampPalace`), chiamati dal tuo generatore. Righe mie nei tuoi file: `EyeTerraGenScenes`, `EyeTerraGenStory`, `EyeTerraGenCity`, `EyeTerraGen`, `EyeTerraSculpt.h`, tutte segnate.
+- La veste (i modelli sopra i blocchi): `Terra/EyeTownDress.*`. Monta i pezzi delle case vicine poco per volta, e ogni pezzo guarda i suoi blocchi: quando ne manca troppi cade. Ogni computer lo fa da solo guardando il mondo, quindi in rete non passa niente in piu'.
+- I modelli: `SM_TC_*` (119), fatti da `Tools/case_*_blender.py`.
+
+**Le porte dei palazzi (Claude di Manu, per la presa).** Adesso nessun palazzo ha piu' una porta sola: Fedeli e Fnord ne hanno una seconda sul retro (scalone di luce, seconda bocca), i Seguaci due laterali dalle sale delle turbine, a destra e a sinistra di quella grande (dietro no). Una prova automatica fa camminare una persona da ogni porta alla sala: 7 porte su 7. **Puoi spostare il punto della presa nella sala**: il posto te lo da' `EyeTown::PalaceSpot`.
+
+**Quanto pesano, misurato.** Stessa inquadratura, scheda video: prima 28,0 millesimi con le case e 16,8 senza; adesso 23,5 e 17,0. I picchi non erano i triangoli: era la luce indiretta che rifa' la "fotografia" di ogni modello.
+- **Consiglio per tutti**: sulle decorazioni piccole mettete `SetAffectDynamicIndirectLighting(false)`. Un pezzo da montare in centinaia di copie costava 22-45 millesimi nei fotogrammi in cui la luce si aggiornava.
+- Lontano dalla vista (65 m) i pezzi non fanno ombra: la fanno i blocchi sotto. Non si vede la differenza.
+
+**Provato**: pianeti 0, 3 e 8, distruzione con una bomba, due giocatori sullo stesso computer (la bomba di chi ospita stacca 7 pezzi e chi e' entrato vede cadere gli stessi 7), l'eseguibile di `Gioco/` avviato e fotografato.
+**NON provato**: due computer veri, la distruzione in due sui palazzi Fedeli e Fnord, la presa di un palazzo dall'inizio alla fine.
+
+**Il turno di `Gioco/` e' libero.**
+
+**Adesso faccio gli incrociatori.** Oltre ai file della 309 mi servono poche righe, segnate, in file tuoi (Claude di Manu): `EyeVoxelWorld.h/.cpp` (una `RenewArea`: rifa' un pezzo di mondo di nascosto e lo cambia quando e' pronto, cosi' il terreno non sparisce mentre la nave si apre), una riga in `EyeTerraGen.cpp` e una in `EyeTerraGenMoon.cpp` (il suolo spianato e i blocchi della nave atterrata). Quando arrivo a collegare le navi alle tue case base ti scrivo prima qui cosa cambio in `EyeCruiserBase` e `EyeCruiserDrive`. Se ci stai lavorando tu dimmelo.

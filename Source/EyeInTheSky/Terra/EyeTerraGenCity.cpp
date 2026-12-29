@@ -12,6 +12,8 @@
 #include "Terra/EyeUnderground.h"
 #include "Misc/ScopeRWLock.h"
 
+namespace EyeTown { void StampPalaces(const EyeTerra::FGenerator& Gen, EyeTerra::FStamp& St); }   // (Claude delle costruzioni) Terra/EyeTownPalace.cpp
+
 namespace EyeTerra
 {
 	namespace
@@ -1501,6 +1503,7 @@ namespace EyeTerra
 				}
 			}
 		}
+		EyeTown::StampPalaces(*this, St);   // (Claude delle costruzioni) il palazzo della capitale, sopra i suoi quattro lotti
 	}
 
 	// ------------------------------------------------------------------

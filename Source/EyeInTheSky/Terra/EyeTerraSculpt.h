@@ -184,8 +184,28 @@ namespace EyeTerra
 
 	/** Le case delle razze (Scene 5..8), le citta' della trama (Scene 11..54): in Q voxel dal centro del lotto. */
 	void StampHome(FSculptor& S, const FPalette& P, float Q, uint8 Style, int32 K, bool bAlive);
+
+	// (Claude delle costruzioni) LE CITTA' DELLE FAZIONI (EyeTerraGenTown.cpp): sopra i blocchi vanno i modelli scolpiti (Terra/EyeTownDress.h), da soli.
+	/** La casa K (0..3) dello stile al centro del lotto: ci sta in 50 x 50 blocchi. La porta guarda +X (la 1 degli Fnord l'incrocio). */
+	void StampTownHouse(FSculptor& S, const FPalette& P, float Q, uint8 Style, int32 K, bool bAlive);
+	/** Il palazzo: raggio 53 blocchi (davanti 56, lo scalone), la porta verso +X. Il terreno sotto deve essere piano. */
+	void StampPalace(FSculptor& S, const FPalette& P, float Q, uint8 Style, bool bAlive);
+	/** Quanto e' alto (blocchi): la casa K, o il palazzo (K = -1). */
+	int32 TownHeight(uint8 Style, int32 K);
+	/** Solo i blocchi, senza dirlo alla veste (serve alla veste). */
+	void TownBlocks(FSculptor& S, const FPalette& P, uint8 Style, int32 K, bool bAlive);
 	/** (Claude di Manu) Le rovine antiche (EyeTerraGenRuins.cpp): su un lotto (K 0..3) e quelle immense (10..15). */
 	void StampOld(FSculptor& S, float Q, int32 K);
 	void StampMega(FSculptor& S, int32 Kind);
 	void StampStory(FSculptor& S, float Q, int32 Theme, int32 K);
+}
+
+// (Claude delle costruzioni) I PALAZZI DELLE CAPITALI (Terra/EyeTownPalace.cpp)
+namespace EyeTown
+{
+	/** Dove sta il palazzo della capitale: il centro (voxel, l'incrocio di quattro lotti) e dove guarda la porta (0 +X, 1 +Y, 2 -X, 3 -Y). Falso: non ce l'ha. */
+	bool PalaceSpot(const EyeTerra::FCity& C, FIntPoint& OutAt, int32& OutTurn);
+	/** Il lotto e' sotto il palazzo? Uno dei quattro porta il palazzo (Scene 9), gli altri restano vuoti. */
+	bool PalaceLot(const EyeTerra::FCity& C, int32 LotX, int32 LotY, EyeTerra::FBuilding& B);
+	void StampPalaces(const EyeTerra::FGenerator& Gen, EyeTerra::FStamp& St);
 }
