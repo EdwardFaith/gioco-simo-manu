@@ -18,8 +18,9 @@ def colonna(p, x, y, z0, z1, r):
     tornio(p, MARMO, [(.1, 0), (r, 0), (r * .94, z1 - z0), (.1, z1 - z0)], (x, y, z0), 32, onda=lambda a: 1 - .05 * abs(math.cos(a * 8)), smusso=1); [tornio(p, MARMO, [(.1, 0), (r * k, 0), (r * k * .92, h), (.1, h)], (x, y, z), 24, smusso=2) for z, h, k in ((z0 - 26, 14, 1.45), (z0 - 12, 14, 1.25), (z1, 16, 1.2), (z1 + 16, 18, 1.5))]; tornio(p, ORO, [(r * 1.0, 0), (r * 1.18, 0), (r * 1.18, 9), (r * 1.0, 9)], (x, y, z1 - 18), 28)
 
 
-def arcata(tipo):
-    """Un modulo della facciata: 12 blocchi di larghezza (y), 30 di altezza, guarda +x; x = 0 e' il filo del muro."""
+def arcata(tipo_):
+    """Un modulo della facciata: 12 blocchi di larghezza (y), 30 di altezza, guarda +x; x = 0 e' il filo del muro. 4, 5, 6: come 0, ma con la balaustra aperta in cima alle scalinate (tutta, da una parte, dall'altra)."""
+    tipo = 0 if tipo_ > 3 else tipo_; b0, b1 = {4: (0, 0), 5: (-50, LARG * 25), 6: (-LARG * 25, 50)}.get(tipo_, (-LARG * 25, LARG * 25))
     def f(p):
         w, h = LARG * 50, HA * 50
         if tipo != 2: box(p, PERLA, (-60, 0, h / 2), (60, w, h), bev=0)
@@ -41,8 +42,11 @@ def arcata(tipo):
             [cuscino(p, ORO, (-128, e * 176, 300), (190, 26, 380), exp=10, n=5) for e in SY]; [cuscino(p, MARMO, (-128, e * 160, 190 + k * 110), (130, 14, 78), exp=7, n=4) for e in SY for k in range(3)]; loft(p, VELO, [V(-20, math.cos(k * PI / 20) * 183, 450 + math.sin(k * PI / 20) * 183) for k in range(21)], [(7, 6)] * 21, (1, 0, 0), 8); [cuscino(p, PERLA, (-60, e * 192, 280), (64, 18, 370), exp=8, n=4) for e in SY]; cuscino(p, LASTR, (-60, 0, 94), (90, 384, 16), exp=12, n=4); [cuscino(p, MARMO, (110 + k * 40, 0, 62 - k * 17), (46, 420 + k * 50, 70 - k * 4), exp=9, n=3) for k in range(4)]
         if tipo == 3:      # l'occhio d'oro sopra l'arco
             tornio(p, ORO, [(74, -10), (100, -10), (104, 14), (78, 22)], (36, 0, 716), 36, R=AX, smusso=3); ball(p, MARMO, (26, 0, 716), (40, 74, 74), seg=26, ring=14); ball(p, IRI, (56, 0, 716), (16, 36, 36), seg=20, ring=10); ball(p, NERO, (68, 0, 716), (8, 14, 20), seg=14, ring=8)
-        for i in range(8): y = (i - 3.5) * w / 8; tornio(p, MARMO, [(.1, 0), (11, 0), (6, 14), (15, 40), (6, 66), (10, 76), (.1, 76)], (52, y, h), 12, smusso=1)      # la balaustra
-        cuscino(p, MARMO, (52, 0, h + 86), (46, w + 4, 22), exp=9, n=4); cuscino(p, MARMO, (52, -w / 2, h + 56), (62, 62, 112), exp=8, n=4); ball(p, ORO, (52, -w / 2, h + 140), (24, 24, 30), seg=14, ring=9); ball(p, LUCE, (52, -w / 2, h + 176), (11, 11, 15), seg=10, ring=6)
+        for i in range(8):      # la balaustra
+            y = (i - 3.5) * w / 8
+            if b0 < y < b1: tornio(p, MARMO, [(.1, 0), (11, 0), (6, 14), (15, 40), (6, 66), (10, 76), (.1, 76)], (52, y, h), 12, smusso=1)
+        if b1 > b0: cuscino(p, MARMO, (52, (b0 + b1) / 2, h + 86), (46, b1 - b0 + 4, 22), exp=9, n=4)
+        for y in {4: (), 5: (b0,), 6: (-w / 2, b1)}.get(tipo_, (-w / 2,)): cuscino(p, MARMO, (52, y, h + 56), (62, 62, 112), exp=8, n=4); ball(p, ORO, (52, y, h + 140), (24, 24, 30), seg=14, ring=9); ball(p, LUCE, (52, y, h + 176), (11, 11, 15), seg=10, ring=6)
     return lambda: P3(f)
 
 
@@ -73,7 +77,7 @@ def anello(i):
     """L'anello di citta' numero i: facciata, strada, case, giardini. z = 0 il piede, la strada a 30."""
     R, r = RA[i], DENTRO_R[i]; n = sei(2 * PI * R / LARG); k = 2 * PI * R / n / LARG
     for j in range(n):
-        a = j * 360 / n; ty = 2 if min(abs((a - g + 180) % 360 - 180) for g in (60, 180, 300)) < 180 / n else (0, 3, 0, 1)[j % 4]; posa("arcata%d" % ty, arcata(ty), tuple(Rz(a) @ V(R, 0, 0)), Rz(a), (1, k, 1))
+        a = j * 360 / n; ty = 2 if min(abs((a - g + 180) % 360 - 180) for g in (60, 180, 300)) < 180 / n else {0: 4, 1: 5, -1: 6}.get((j + n // 6) % (n // 3) - n // 6, (0, 3, 0, 1)[j % 4]); posa("arcata%d" % ty, arcata(ty), tuple(Rz(a) @ V(R, 0, 0)), Rz(a), (1, k, 1))
     def suolo(p):
         z = HA * 50; ri = max(r, .002) * 50; tornio(p, PERLA, [(ri, z - 120), (R * 50 - 30, z - 120), (R * 50 - 30, z), (ri, z)] if r > 1 else [(.1, z - 120), (R * 50 - 30, z - 120), (R * 50 - 30, z), (.1, z)], seg=180, smusso=0); rc = R - 40
         for q0, q1, m, h in ((R - 4, R - 1.5, MARMO, 10), (rc - 6, rc + 5, BLU, 8), (rc - 7, rc - 6, ORO, 16), (rc + 5, rc + 6, ORO, 16), (rc - 9, rc - 7, MARMO, 12)):
@@ -93,7 +97,10 @@ def anello(i):
             if x < 12: continue
             c = Rz(a) @ V(x, 0, HA) * 50; h = q.uniform(190, 330); tornio(p, MARMO, [(.1, 0), (46, 0), (54, 50), (46, 56), (.1, 50)], c, 12); loft(p, VERDE_, [c + V(0, 0, z_) for z_ in (50, 110, h * .6, h)], [28, 44, 32, 3], (1, 0, 0), 12, disp=lambda t_, th: 1 + .12 * np.cos(th * 5 + t_ * 20))
     posa("suolo%d" % i, lambda: P3(suolo)); dentro(i); rc = R - 19.5; m = int(2 * PI * rc / 41)
-    if i < 3: [casa("1_%d" % ((j * 3 + i) % 4), tuple(Rz(j * 360 / m + 8) @ V(rc, 0, HA + .2)), j * 360 / m + 8, .82 * (.96 + .08 * ((j * 7 + i) % 5) / 4)) for j in range(m) if min(abs((j * 360 / m + 8 - g + 180) % 360 - 180) for g in (0, 120, 240)) > 1450 / rc]
+    # le case: tre archi uguali fra una scalinata e l'altra, la prima a 30 blocchi dall'asse della scala (prima due case ci sbattevano contro)
+    if i < 3:
+        terzo = 2 * PI * rc / 3; m = int((terzo - 60) / 41) + 1
+        for j in range(3 * m): a = j // m * 120 + math.degrees((30 + j % m * (terzo - 60) / (m - 1)) / rc); casa("1_%d" % ((j * 3 + i) % 4), tuple(Rz(a) @ V(rc, 0, HA + .2)), a, .82 * (.96 + .08 * ((j * 7 + i) % 5) / 4))
 VERDE_ = Mat((.085, .080, .045), .6, .1, edge=(.22, .20, .12), var=.5)
 
 
@@ -201,6 +208,11 @@ def scalone(p):
     """La scala fra un gradone e quello sopra: 30 blocchi di altezza, scende verso +x."""
     for k in range(30): cuscino(p, MARMO, V(1.3 + k * 1.15, 0, 29.4 - k) * 50, (66, 1000, 54), exp=12, n=3)
     for e in SY: loft(p, PERLA, [V(-.5, e * 10.6, 31) * 50, V(35.5, e * 10.6, .4) * 50], [(52, 34)] * 2, (0, 0, 1), 8, exp=8); [tornio(p, MARMO, [(.1, 0), (9, 0), (5, 14), (13, 36), (5, 58), (.1, 60)], V(k * 2.0, e * 10.6, 31.4 - k * 1.72) * 50, 10) for k in range(18)]; loft(p, MARMO, [V(-.5, e * 10.6, 33) * 50, V(35.5, e * 10.6, 2.4) * 50], [(12, 30)] * 2, (0, 0, 1), 8, exp=6); statua(p, V(37, e * 11, 0) * 50, 330)
+    # il ballatoio: dalla cima della scala alla strada dell'anello (prima in mezzo c'erano undici blocchi di vuoto)
+    cuscino(p, MARMO, V(-5.75, 0, 29.4) * 50, (640, 1090, 54), exp=14, n=4); [cuscino(p, (LASTR, PERLA)[(a + b) % 2], V(-11.0 + a * 2.6, -8 + b * 3.2, 29.93) * 50, (124, 154, 10), exp=14, n=3) for a in range(5) for b in range(6)]; [cuscino(p, ORO, V(-5.75, e * 10.95, 29.3) * 50, (640, 14, 20), exp=8, n=3) for e in SY]
+    for e in SY:
+        [tornio(p, MARMO, [(.1, 0), (11, 0), (6, 14), (15, 40), (6, 66), (10, 76), (.1, 76)], V(-10.6 + k * 1.45, e * 10.6, 29.95) * 50, 12, smusso=1) for k in range(8)]; cuscino(p, MARMO, V(-5.6, e * 10.6, 31.66) * 50, (590, 46, 22), exp=9, n=4)
+    for y in (-8.4, -2.8, 2.8, 8.4): loft(p, PERLA, [V(-11.9, y, 17.5) * 50, V(-11.2, y, 21.5) * 50, V(-8.6, y, 25.6) * 50, V(-3.6, y, 28.0) * 50, V(.2, y, 28.6) * 50], [(30, 34), (44, 38), (46, 38), (34, 34), (18, 30)], (0, 1, 0), 12, exp=5); ball(p, ORO, V(-11.7, y, 17.0) * 50, (30, 30, 34), seg=16, ring=9)
 
 
 def porta_luce(s=1.0):
@@ -350,6 +362,8 @@ def costruisci_dentro():
 def d_nave(): a = math.radians(60); g = math.radians(82); ripresa((math.cos(a) * 262, math.sin(a) * 262, 6.5), (math.cos(g) * 252, math.sin(g) * 252, 11), 20, 60, (200, 3000), .9, ((1, .9, .75), .4, 40))
 def d_corte(): ripresa((150, 110, 7), (0, 0, 40), 19, 60, (400, 3000), .9, ((1, .9, .75), .4, 40))
 def d_plancia(): ripresa((40, -16, 99), (0, 0, 99), 20, 60, (200, 3000), .9, ((1, .9, .75), .4, 40))
+def foto_scala(): c, g = (352, -34, 40), (296, 2, 30); posizioni_terra(); mondo(400, 1800, 60, 620, libero=sgombra(c, g, 560)); ripresa(c, g, 22, 60, (900, 4200), 1.0)
+FOTO["scala"] = foto_scala
 FOTO.update(nave=d_nave, corte=d_corte, plancia=d_plancia)
 
 

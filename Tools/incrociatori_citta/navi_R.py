@@ -250,6 +250,36 @@ def fiamma(p):
     loft(p, LAVA, [V(0, 0, -z) for z in (0, 200, 700, 1300)], [330, 300, 150, 10], (1, 0, 0), 20)
 
 
+def montacarichi(p):
+    """La torre che porta sul tetto di un vagone: traliccio, cabina in fondo, contrappeso, ruota in cima, passerella verso +x. z = 0 il suolo."""
+    L, T = 4.5, 74.0; q = random.Random(8)
+    for x in SY:
+        for y in SY:
+            c = V(x * L, y * L, 0); loft(p, FERRO, [c * 50 + V(0, 0, z) for z in (0, 60, 90, 4260)], [(62, 62), (62, 62), (33, 33), (30, 30)], (1, 0, 0), 8, exp=8); [cuscino(p, FER2, c * 50 + V(0, 0, z * 50), (92, 92, 60), exp=8, n=4) for z in range(11, 85, 9)]; bulloni(p, tuple(c * 50 + V(0, 0, 66)), 48, 8, E3, 6, 7)
+    for n, z in enumerate(range(11, 84, 9)):
+        for y in SY: cuscino(p, GHISA, V(0, y * L, z) * 50, (400, 34, 34), exp=8, n=3); [cyl(p, FER2, V(-L * e, y * L, z) * 50, V(L * e, y * L, min(z + 9, 84)) * 50, 8, seg=6) for e in SY]
+        cuscino(p, GHISA, V(L, 0, z) * 50, (34, 400, 34), exp=8, n=3); cuscino(p, GHISA, V(-L, 0, z) * 50, (34, 400, 34), exp=8, n=3); z < 72 and [cyl(p, FER2, V(-L, -L * e, z) * 50, V(-L, L * e, z + 9) * 50, 8, seg=6) for e in SY]
+        [box(p, ROSSO if (n + k) % 3 else LAMPO, V(-L - .75, k * L, z) * 50, (10, 26, 26), bev=2) for k in SY]; q.random() < .7 and cuscino(p, LAMAR if n % 2 else BRUC, V(L * .2, (1 if n % 2 else -1) * (L + .30), z + 4.4) * 50, (250, 12, 300), exp=12, n=3)
+    [loft(p, FER2, [V(0, y * 3.9, .5) * 50, V(0, y * 3.9, 73) * 50], [(16, 22)] * 2, (1, 0, 0), 8, exp=6) for y in SY]
+    # la cabina, aperta verso la piazza (-x)
+    cuscino(p, GHISA, V(0, 0, .22) * 50, (440, 400, 24), exp=14, n=4); [cuscino(p, (BRUC, FER2)[k % 2], V(-3.3 + k * 1.1, 0, .46) * 50, (50, 360, 8), exp=12, n=3) for k in range(7)]; [box(p, GIALLO if k % 2 else NERO, V(-4.5, -3.5 + k, .30) * 50, (26, 50, 26), bev=1) for k in range(8)]
+    for y in SY: cuscino(p, BRUC, V(.2, y * 3.55, 1.6) * 50, (380, 16, 110), exp=12, n=4); [cyl(p, FERRO, V(-3.4 + k * .9, y * 3.55, 2.6) * 50, V(-3.4 + k * .9, y * 3.55, 7.7) * 50, 4, seg=6) for k in range(9)]; cuscino(p, FERRO, V(0, y * 3.55, 7.8) * 50, (400, 26, 26), exp=8, n=3)
+    cuscino(p, BRUC, V(3.9, 0, 4.0) * 50, (16, 350, 360), exp=12, n=4); [cuscino(p, FER2, V(3.7, k * 1.5, 4.0) * 50, (22, 14, 350), exp=8, n=3) for k in (-2, -1, 0, 1, 2)]; cuscino(p, FERRO, V(0, 0, 8.25) * 50, (430, 400, 36), exp=12, n=5); box(p, LAMPO, V(0, 0, 7.8) * 50, (110, 36, 10), bev=2); tornio(p, BRONZO, [(.1, 0), (44, 0), (52, 20), (30, 50), (.1, 54)], V(0, 0, 8.6) * 50, 24, smusso=4); cuscino(p, FERRO, V(-3.6, -3.2, 3.2) * 50, (24, 22, 60), exp=8, n=3); ball(p, ROSSO, V(-3.95, -3.2, 3.5) * 50, (9, 9, 9), seg=10, ring=6)
+    [cyl(p, FERRO, V(x, y, 9.4) * 50, V(x, y, 84.5) * 50, 3.2, seg=5) for x in (-.4, .4) for y in (-.4, .4)]
+    c = V(L + 1.25, 0, 36); cuscino(p, GHISA, c * 50, (64, 260, 460), exp=9, n=5); [cuscino(p, BRUC, (c + V(0, 0, z)) * 50, (74, 270, 40), exp=9, n=4) for z in (-3.2, 0, 3.2)]; [cyl(p, FERRO, (c + V(0, y, 4.6)) * 50, V(L + 1.25, y, 84) * 50, 3.2, seg=5) for y in (-1.6, 1.6)]
+    # la stazione in cima e la passerella
+    cuscino(p, GHISA, V(0, 0, T - .30) * 50, (400, 400, 30), exp=14, n=4); [cuscino(p, FER2, V(-3.6 + k * .9, 0, T - .05) * 50, (32, 390, 8), exp=10, n=3) for k in range(9)]
+    for y in SY: [cyl(p, FERRO, V(-4.4 + k * 2.2, y * 4.2, T) * 50, V(-4.4 + k * 2.2, y * 4.2, T + 2.4) * 50, 5, seg=6) for k in range(4)]; cyl(p, GIALLO, V(-4.6, y * 4.2, T + 2.4) * 50, V(3.0, y * 4.2, T + 2.4) * 50, 6, seg=6)
+    cyl(p, GIALLO, V(-4.6, -4.2, T + 2.4) * 50, V(-4.6, 4.2, T + 2.4) * 50, 6, seg=6); cyl(p, FERRO, V(-4.6, -4.2, T + 1.2) * 50, V(-4.6, 4.2, T + 1.2) * 50, 4, seg=6)
+    for y in SY:
+        loft(p, FERRO, [V(3.8, y * 3.1, T - .5) * 50, V(18.6, y * 3.1, T - .5) * 50], [(30, 18)] * 2, (0, 1, 0), 8, exp=8); [cyl(p, FERRO, V(x, y * 3.1, T - .3) * 50, V(x, y * 3.1, T + 2.4) * 50, 5, seg=6) for x in np.arange(5.4, 19, 2.6)]; cyl(p, GIALLO, V(4.8, y * 3.1, T + 2.4) * 50, V(18.5, y * 3.1, T + 2.4) * 50, 6, seg=6); cyl(p, FERRO, V(4.8, y * 3.1, T + 1.2) * 50, V(18.5, y * 3.1, T + 1.2) * 50, 4, seg=6); cyl(p, GIALLO, V(18.5, y * 3.1, T + 2.4) * 50, V(22.6, y * 3.1, T - .8) * 50, 6, seg=6); cyl(p, FERRO, V(22.6, y * 3.1, T - 3.9) * 50, V(22.6, y * 3.1, T - .8) * 50, 5, seg=6)
+        cyl(p, FERRO, V(4.6, y * 3.1, T - 8) * 50, V(13.0, y * 3.1, T - .8) * 50, 10, seg=8)
+    [cuscino(p, (GHISA, FER2)[k % 2], V(4.6 + k * 1.0, 0, T - .22) * 50, (46, 300, 22), exp=12, n=3) for k in range(15)]; [cuscino(p, GHISA, V(19.4 + k * 1.3, 0, T - 1.25 - k) * 50, (68, 300, 26), exp=12, n=3) for k in range(3)]; [box(p, GIALLO, V(18.78 + k * 1.3, 0, T - 1.0 - k) * 50, (6, 290, 10), bev=1) for k in range(3)]
+    # il tetto col motore e la grande ruota
+    cuscino(p, FERRO, V(0, 0, 84.6) * 50, (540, 540, 50), exp=12, n=5); w = V(0, -1.4, 89.6) * 50; tornio(p, BRONZO, [(170, -26), (214, -26), (220, -14), (204, -4), (204, 4), (220, 14), (214, 26), (170, 26)], w, 40, R=Rx(90), smusso=4); [cuscino(p, FER2, w + Ry(k * 60) @ V(0, 0, 88), (26, 24, 180), R=Ry(k * 60), exp=8, n=4) for k in range(6)]; cyl(p, GHISA, w - V(0, 90, 0), w + V(0, 190, 0), 34, seg=16); [loft(p, FERRO, [V(x, y, 85.0) * 50, V(0, y, 89.6) * 50], [(40, 30), (34, 26)], (0, 1, 0), 8, exp=6) for x in (-3.6, 3.6) for y in (-3.0, .3)]
+    cuscino(p, LAMAR, V(.6, 2.9, 87.0) * 50, (330, 190, 200), exp=7, n=6); [cuscino(p, FERRO, V(-2.0 + k * 1.0, 2.9, 87.0) * 50, (14, 204, 214), exp=7, n=5) for k in range(6)]; box(p, OCCHIO, V(-3.0, 2.9, 87.4) * 50, (12, 90, 40), bev=2); tube(p, RUGG, [V(2.6, 3.6, 88) * 50, V(3.4, 3.8, 92) * 50, V(3.4, 3.8, 95) * 50], 26, 22, seg=12); ball(p, ROSSO, V(-4.6, -4.6, 86.6) * 50, (18, 18, 22), seg=14, ring=8)
+
+
 # ------------------------------------------------------------------ il montaggio
 NT = 7; R0 = 246.0; ZT = 10.0      # quanti tronconi, raggio del cerchio, quanto stanno alti sui piedi
 KC = .84      # le case: poco piu' piccole di quelle delle citta', ci si cammina dentro
@@ -268,8 +298,11 @@ def costruisci():
             for e in SY: posa("testata", lambda: P3(testata), (0, e * 80, 0), E3 if e > 0 else Rz(180)); posa("collare", lambda: P3(collare), (0, e * 75.5, 0))
             posa("baia%d" % dep, baia(int(dep))); lampada((-14, 0, 30), (1, .36, .12), 8000 if dep else 17000, 6); lampada((-26, 40, 34), (1, .46, .20), 4000, 6); lampada((-26, -40, 34), (1, .46, .20), 4000, 6)
             for u in SY:
-                for j in range(5): casa("0_%d" % ((i * 3 + j * (2 if u > 0 else 3) + (u > 0)) % 4), (u * 21.5, -56 + j * 28, 60.4), 180 if u > 0 else 0, KC * (.96 + .05 * ((i + j) % 3)))
-            for u in SY: posa("torretta_g", lambda: P3(torretta_g), (25, u * 73, 60.4), Rz(u * 18), .9); fumaiolo((-24, u * 73, 60.4), 40 + 8 * ((i + (u > 0)) % 3), 1.5)
+                # le case larghe (1 e 3) stanno in tre, le strette (0 e 2) in quattro o cinque: prima si incastravano. Verso la piazza resta il posto per la passerella
+                if (i % 2 == 0) == (u > 0): [casa("0_%d" % k, (21.5 if u > 0 else (-21.5 if k == 1 else -19.2), y, 60.4), 180 if u > 0 else 0, KC) for k, y in ((1, -42.5), (3, 0), (1, 42.5))]
+                elif u < 0: [casa("0_%d" % ((j * 2 + i) % 4 // 2 * 2), (-19.2, -42 + 28 * j, 60.4), 0, KC) for j in range(4)]
+                else: [casa("0_%d" % (j % 2 * 2), (21.5, -53 + 26.5 * j, 60.4), 180, .80) for j in range(5)]
+            for u in SY: posa("torretta_g", lambda: P3(torretta_g), (25, u * 74.6, 60.4), Rz(u * 18), .9); fumaiolo((-24, u * 73, 60.4), 40 + 8 * ((i + (u > 0)) % 3), 1.5)
             if not dep: [posa("carro", lambda: P3(carro), (-22, y, 7.2), Rz(180), 1.05) for y in (-40, -14, 14, 40)]
         with corpo(T + "porta", T): posa("porta", lambda: P3(porta))
         with corpo(T + "piedi", T): [posa("zampa_t", lambda: P3(zampa_t), (x, y, -8)) for x in (-24, 24) for y in (-62, 62)]
@@ -297,7 +330,8 @@ def costruisci():
     with corpo("fiammeC", "coda"): [posa("fiamma", lambda: P3(fiamma), (x, -21, z), Rx(-90), 1.6) for x in (-22, 0, 22) for z in (16, 40)]
     with corpo("piazza"):
         posa("piazza", lambda: P3(lambda p: (tornio(p, STR, [(.1, -30), (212 * 50, -30), (212 * 50, 16), (.1, 16)], seg=96), [tornio(p, FERRO, [(r * 50 - 14, 14), (r * 50 + 14, 14), (r * 50 + 14, 24), (r * 50 - 14, 24)], seg=96) for r in (96, 99, 150)], [cuscino(p, BRUC, Rz(a) @ V(150, 0, .35) * 50, (5200, 130, 20), R=Rz(a), exp=12, n=3) for a in range(0, 360, 15)])))
-    with corpo("gru_p"): [posa("gru", lambda: P3(gru), t, Rz(g), 1.5) for t, g in (((102, -70, .4), 240), ((-120, 60, .4), 130), ((-20, 128, .4), 20), ((20, -140, .4), 200))]
+    with corpo("mont_p"): [posa("montacarichi", lambda: P3(montacarichi), *mont(i)) for i in range(NT)]
+    with corpo("gru_p"): [posa("gru", lambda: P3(gru), t, Rz(g), 1.5) for t, g in (((102, -70, .4), 240), ((-102, 70, .4), 60), ((-20, 128, .4), 20), ((20, -140, .4), 200))]
     with corpo("carri"): [posa("carro", lambda: P3(carro), (120 + (i // 2) * 22 + r_.uniform(-3, 3), (-11 if i % 2 else 11), .5), Rz(r_.uniform(-6, 6)), 1.05) for i in range(16)]
     with corpo("folla"): [gente_v(x, y, .5, 22, 22) for x, y in ((120, 44), (70, 110), (210, -34), (-40, -120), (40, -92))]
 
@@ -309,6 +343,7 @@ def gente_v(cx, cy, z, n, rag):
 # ------------------------------------------------------------------ le due forme
 ANG = [315 - 45 * i for i in range(NT)]      # la testa si ferma accanto al varco, la coda dall'altra parte: cosi' gira sempre nello stesso verso
 
+def mont(i): a, M = a_terra(i); return tuple(a + M @ V(-50, 63.6, .4 - ZT)), M      # il montacarichi del troncone i
 def a_terra(i): M = Rz(ANG[i]); return M @ V(R0, 0, 0) + V(0, 0, ZT), M
 QUOTA = 150.0; TESTA = 640.0      # in volo: quanto alto il fondo del treno, dove sta la base della torre
 AMP = 64.0
@@ -343,7 +378,7 @@ def mira(T, R, punto):
 
 def posizioni_volo(onda=0.0, fuoco=1.0, guarda=None):
     P = [in_volo(i, onda) for i in range(NT)]; [muovi("tr%d" % i, *P[i]) for i in range(NT)]; [dettagli(i, 0, 0, 0) for i in range(NT)]; soffietti(P)
-    a, M = P[0]; T, R = a + M @ V(0, 98, 34), M @ T_IN; muovi("torre", T, R); sguardo = mira(T, R, guarda) if guarda is not None else (0, -84); zampe_torre(0); a, M = P[-1]; muovi("coda", a + M @ V(0, -90, 0), M); muovi("fiammeC", (0, 0, 0), E3, fuoco); muovi("fiammaT", (0, 0, 0), E3, .001); [muovi(q, (0, 0, -60), E3, .001) for q in ("piazza", "carri", "gru_p", "folla")]; occhio_guarda(sguardo[0], sguardo[1])
+    a, M = P[0]; T, R = a + M @ V(0, 98, 34), M @ T_IN; muovi("torre", T, R); sguardo = mira(T, R, guarda) if guarda is not None else (0, -84); zampe_torre(0); a, M = P[-1]; muovi("coda", a + M @ V(0, -90, 0), M); muovi("fiammeC", (0, 0, 0), E3, fuoco); muovi("fiammaT", (0, 0, 0), E3, .001); [muovi(q, (0, 0, -60), E3, .001) for q in ("piazza", "carri", "gru_p", "mont_p", "folla")]; occhio_guarda(sguardo[0], sguardo[1])
 
 
 def zampe_torre(u):
@@ -351,7 +386,7 @@ def zampe_torre(u):
 
 
 def posizioni_terra():
-    P = [a_terra(i) for i in range(NT)]; [muovi("tr%d" % i, *P[i]) for i in range(NT)]; [dettagli(i, 1, 1, 1) for i in range(NT)]; soffietti(P); muovi("torre", (0, 0, 1)); zampe_torre(1); a, M = P[-1]; muovi("coda", a + M @ V(0, -90, 0), M); muovi("fiammeC", (0, 0, 0), E3, .001); muovi("fiammaT", (0, 0, 0), E3, .001); [muovi(q) for q in ("piazza", "carri", "gru_p", "folla")]; occhio_guarda(0, 0)
+    P = [a_terra(i) for i in range(NT)]; [muovi("tr%d" % i, *P[i]) for i in range(NT)]; [dettagli(i, 1, 1, 1) for i in range(NT)]; soffietti(P); muovi("torre", (0, 0, 1)); zampe_torre(1); a, M = P[-1]; muovi("coda", a + M @ V(0, -90, 0), M); muovi("fiammeC", (0, 0, 0), E3, .001); muovi("fiammaT", (0, 0, 0), E3, .001); [muovi(q) for q in ("piazza", "carri", "gru_p", "mont_p", "folla")]; occhio_guarda(0, 0)
 
 
 def fumata(n=6, onda=0.0):
@@ -380,6 +415,11 @@ def costruisci_dentro():
     with corpo("torre"): posa("torre", lambda: P3(torre)); posa("dentro_torre", lambda: P3(dentro_torre)); [lampada(t_, (1, .40, .14), e_, 5) for t_, e_ in (((0, 24, 22), 16000), ((0, -24, 22), 16000), ((24, 0, 9), 9000), ((10, 0, HL + 12), 9000), ((-12, 0, HL + 14), 7000))]
 def d_reattore(): ripresa((34, 14, 6), (-4, -2, 13), 17, 60, (200, 3000), .9, ((1, .7, .5), .3, 40))
 def d_plancia(): ripresa((20, 7, HL + 5.5), (-14, -1, HL + 7), 16, 60, (200, 3000), .9, ((1, .7, .5), .3, 40))
+def foto_tetto():
+    a, M = a_terra(1); posizioni_terra(); f = lambda x, y, z: tuple(a + M @ V(x, y, z)); c, g = f(-66, 92, 86), f(-14, 30, 66); mondo(300, 1500, 60, 620, libero=sgombra(c, g, 560)); ripresa(c, g, 24, 60, (700, 3000), .9)
+def foto_mont():
+    a, M = a_terra(1); posizioni_terra(); f = lambda x, y, z: tuple(a + M @ V(x, y, z)); c, g = f(-104, 92, -4), f(-50, 60, 32); mondo(300, 1500, 60, 620, libero=sgombra(c, g, 560)); ripresa(c, g, 22, 60, (700, 3000), .9)
+FOTO.update(tetto=foto_tetto, mont=foto_mont)
 FOTO.update(reattore=d_reattore, plancia=d_plancia)
 
 
@@ -387,4 +427,5 @@ FOTO.update(reattore=d_reattore, plancia=d_plancia)
 def posti():
     P = [(0, (-12.5, 0, HL + 2), 0), (1, (0, 0, 2), 0), (2, (12.5, 0, HL + 2), 180), (5, (15, 0, 16), 0), (6, (30, 8, 2), 0), (7, (66, 0, 0), 0)]
     for i in range(NT): a, M = a_terra(i); q = a + M @ V(-94 if i in CASS else -104, 0, -ZT); P.append((3 if i in CASS else 4, tuple(q), (ANG[i] + 180) % 360))
+    for i in range(NT): q, M = mont(i); P += [(1, tuple(V(*q) + M @ V(-.6, 0, 1.1)), (ANG[i] + 180) % 360), (2, tuple(V(*q) + M @ V(9.0, 0, 74.7)), ANG[i] % 360)]      # i montacarichi, a coppie: giu' e su
     return P

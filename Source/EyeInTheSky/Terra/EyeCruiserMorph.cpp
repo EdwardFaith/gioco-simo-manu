@@ -238,24 +238,29 @@ bool AEyeSkyWar::TownSeat(int32 i, const AEyeSurvivor* Me) const
 		&& FVector::Dist2D(Me->GetActorLocation(), X.GetLocation()) < 260.0 && FMath::Abs(Me->GetActorLocation().Z - X.GetLocation().Z) < 350.0;
 }
 
-/** L'ascensore della plancia: [F] in fondo sale, [F] in cima scende. Lo prende chiunque ci arrivi, anche un nemico. */
+/** Gli ascensori, a coppie: il primo porta in plancia, gli altri sui tetti. [F] in fondo sale, [F] in cima scende. Li prende chiunque ci arrivi, anche un nemico. */
 void AEyeSkyWar::TownLift(const FEyeCapital& C)
 {
 	using namespace EyeCruiserTown;
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
-	FTransform X[2];
-	if (!Me || Me->IsDead() || Me->IsRiding() || Me->IsInMenu() || !CruiserSpot(C.TownSite, ESpot::LiftDown, 0, X[0]) || !CruiserSpot(C.TownSite, ESpot::LiftUp, 0, X[1])) { return; }
-	for (int32 k = 0; k < 2; ++k)
+	if (!Me || Me->IsDead() || Me->IsRiding() || Me->IsInMenu() || FVector::Dist2D(Me->GetActorLocation(), C.TownSite.Where().GetLocation()) > (Reach(C.Side) + 40.0) * VoxelSize) { return; }
+	const int32 Num = FMath::Min(NumSpots(C.Side, ESpot::LiftDown), NumSpots(C.Side, ESpot::LiftUp));
+	for (int32 n = 0; n < Num; ++n)
 	{
-		const FVector D = Me->GetActorLocation() - X[k].GetLocation();
-		if (D.SizeSquared2D() > 300.0 * 300.0 || FMath::Abs(D.Z) > 350.0) { continue; }
-		Me->ShowMessage(k == 0 ? TEXT("[F] SALI ALLA PLANCIA") : TEXT("[F] SCENDI DALLA PLANCIA"), 0.4f);
-		const APlayerController* PC = Cast<APlayerController>(Me->GetController());
-		if (!PC || !PC->WasInputKeyJustPressed(EKeys::F)) { return; }
-		Me->Teleport(X[1 - k].GetLocation() + FVector(0.0, 0.0, 6.0));
-		Me->SetView((float)X[1 - k].Rotator().Yaw, 0.f);
-		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("factory_hum"), 0.6f, C.Side == 1 ? 1.4f : 0.7f); }
-		return;
+		FTransform X[2];
+		if (!CruiserSpot(C.TownSite, ESpot::LiftDown, n, X[0]) || !CruiserSpot(C.TownSite, ESpot::LiftUp, n, X[1])) { continue; }
+		for (int32 k = 0; k < 2; ++k)
+		{
+			const FVector D = Me->GetActorLocation() - X[k].GetLocation();
+			if (D.SizeSquared2D() > 300.0 * 300.0 || FMath::Abs(D.Z) > 350.0) { continue; }
+			Me->ShowMessage(n == 0 ? (k == 0 ? TEXT("[F] SALI ALLA PLANCIA") : TEXT("[F] SCENDI DALLA PLANCIA")) : (k == 0 ? TEXT("[F] SALI SUI TETTI") : TEXT("[F] SCENDI IN PIAZZA")), 0.4f);
+			const APlayerController* PC = Cast<APlayerController>(Me->GetController());
+			if (!PC || !PC->WasInputKeyJustPressed(EKeys::F)) { return; }
+			Me->Teleport(X[1 - k].GetLocation() + FVector(0.0, 0.0, 6.0));
+			Me->SetView((float)X[1 - k].Rotator().Yaw, 0.f);
+			if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("factory_hum"), 0.6f, C.Side == 1 ? 1.4f : 0.7f); }
+			return;
+		}
 	}
 }
 

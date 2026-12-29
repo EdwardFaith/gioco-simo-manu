@@ -182,6 +182,20 @@ namespace EyeCruiserTown
 		return false;
 	}
 
+	bool HouseAt(const FLanded& L, int32 Index, FTransform& Out, int32& K)
+	{
+		const FShip* S = Get(L.Style);
+		if (!S || !S->Houses.IsValidIndex(Index)) { return false; }
+		TArray<FTransform> P;
+		S->Pose(0.f, 1.f, 1.f, P);
+		const FHouse& H = S->Houses[Index];
+		Out = FTransform(FQuat(H.Q), FVector(H.P), FVector(H.S));
+		for (int32 n = H.Node; n >= 0; n = S->Nodes[n].Parent) { Out = Out * P[n]; }
+		Out = Out * L.Where();
+		K = H.K;
+		return true;
+	}
+
 	FTransform FShip::At(int32 Track, float T) const
 	{
 		const FTrack& R = Tracks[Track];

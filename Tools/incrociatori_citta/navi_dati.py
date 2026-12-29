@@ -23,13 +23,17 @@ print("CORPI %d, PEZZI %d, MODELLI %d" % (len(CORPI), len(PEZZI), len(fatti)), f
 VERI = [k for k in FUN if not k.startswith(("K_", "H_"))]
 SALTA = {"omino", "fiamma"}      # la gente vera c'e' gia', le fiamme le fa il gioco
 
+_snello = snello
+def snello(o, tetto=0):      # la collina si guarda da un passo: ne tiene di piu'
+    if not tetto: return _snello(o)
+    n = sum(len(f.vertices) - 2 for f in o.data.polygons); m = min(n, tetto); d = o.modifiers.new("dec", 'DECIMATE'); d.ratio = m / n; bpy.context.view_layer.objects.active = o; bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.ops.object.modifier_apply(modifier="dec"); return n, m
 if COME in ("pesi", "fbx"):
     os.makedirs(USCITA, exist_ok=True); tot = 0
     for k in sorted(VERI):
         if k in SALTA or QUALI_ and k not in QUALI_: continue
         q = FUN[k](); P = q.pos(); n = sum(len(f) - 2 for f in q.f); c = sum(o.data.name == k for o in PEZZI); tot += n * c
         if COME == "pesi": print("PESO %-14s %8d triangoli x%d, %s blocchi" % (k, n, c, ((P.max(0) - P.min(0)) / 50).round(1).tolist()), flush=True); continue
-        finish(q, ao_rays=16, ao_dist=60); o = to_object(q, "SM_IC_%s_%s" % (FZ, k)); print("PEZZO", k, *snello(o), flush=True); export_fbx([o], USCITA); bpy.data.objects.remove(o)
+        finish(q, ao_rays=16, ao_dist=60); o = to_object(q, "SM_IC_%s_%s" % (FZ, k)); print("PEZZO", k, *(snello(o) if k != "monte" else snello(o, 350000)), flush=True); export_fbx([o], USCITA); bpy.data.objects.remove(o)
     from collections import Counter
     if COME == "pesi": print("TOTALE %d triangoli; case e pezzi gia' fatti: %s" % (tot, dict(Counter(o.data.name for o in PEZZI if o.data.name[:2] in ("K_", "H_")))), flush=True)
 
@@ -141,8 +145,13 @@ def pieni(muro, sotto):
         if n == prima: return ~fuori
         prima = n
 
-PIATTI = {"S1", "S2", "piazza", "raggio", "luce_porta", "terra_s"} | {"dentro_piano%d" % i for i in range(4)}      # stanno in terra o sono luce: niente blocchi loro
-COLLINE = {"monte"}
+def deposito_(f, g):
+    """Riempire un guscio grande costa mezzo minuto: se la pelle e' identica a una gia' vista si rilegge dal disco."""
+    import hashlib; b = np.packbits(f); h = os.path.join(W, "deposito", "pieno_%s.npy" % hashlib.md5(b.tobytes() + str(f.shape).encode()).hexdigest())
+    if os.path.exists(h): return np.unpackbits(np.load(h), count=f.size).reshape(f.shape).astype(bool)
+    v = g(); os.makedirs(os.path.dirname(h), exist_ok=True); np.save(h, np.packbits(v)); return v
+PIATTI = {"S1", "S2", "piazza", "raggio", "luce_porta", "terra_s", "finestre"} | {"dentro_piano%d" % i for i in range(4)}      # stanno in terra o sono luce: niente blocchi loro
+COLLINE = {"monte"}; SOTTILI = {"lumi"}      # tanti pezzetti sparsi: niente dentro da riempire
 if COME == "misura":
     # CHI ATTRAVERSA CHI MENTRE SI MUOVE: la pelle di ogni corpo in cubetti da un metro, in volo e a undici momenti della trasformazione
     exec(open(os.path.join(W, "film_%s.py" % FZ), encoding="utf-8").read())
@@ -206,19 +215,20 @@ if COME == "blocchi":
         m = np.array(o.matrix_basis)
         while o.parent: o = o.parent; m = np.array(o.matrix_basis) @ m
         F = np.diag([1.0, -1.0, 1.0, 1.0]); return F @ m @ F      # metri
-    inst = {}; DI = {}; MIS = []      # MIS: per misurare chi entra in chi
+    CASE_M = {}; inst = {}; DI = {}; MIS = []      # MIS: per misurare chi entra in chi
     for o in PEZZI:
         k = o.data.name; M = mondo_di(o)
-        if k.startswith("H_") or k in SALTA or k in PIATTI or (QUALI_ and k not in QUALI_) or np.abs(np.linalg.det(M[:3, :3])) < 1e-6: continue
+        if k.startswith("H_"): CASE_M.setdefault(k, []).append((M, NOMI.get(o.parent.name, o.parent.name) if o.parent else "?")); continue
+        if k in SALTA or k in PIATTI or (QUALI_ and k not in QUALI_) or np.abs(np.linalg.det(M[:3, :3])) < 1e-6: continue
         inst.setdefault(k, []).append(M); DI.setdefault(k, []).append(NOMI.get(o.parent.name, o.parent.name) if o.parent else "?")
     G = None; BX = 640 if FZ == "O" else 420; HZ = 300; Z00 = 24; G = np.zeros((2 * BX, 2 * BX, HZ), np.uint8); su_ = []; ST = {}
     for k in sorted(inst, key=lambda k: -len(inst[k])):
-        X, Nn = nuvola(k); ST[k] = (len(X), len(inst[k])); X = np.asarray(X, float); 
+        X, Nn = nuvola(k); ST[k] = (len(X), len(inst[k])); X = np.asarray(X, float); print('TEMPO', k, len(inst[k]), len(X), round(time.time() - t0), 's', flush=True)
         for iM, M in enumerate(inst[k]):
             R = M[:3, :3]; p = (X @ R.T + M[:3, 3] * 100.0) / 50.0 if False else (X / 100.0 @ R.T + M[:3, 3]) * 2.0      # in blocchi
             nn = Nn @ np.linalg.inv(R); nn = nn * np.sign(np.linalg.det(R)) if False else nn; nn /= np.maximum(np.linalg.norm(nn, axis=1), 1e-9)[:, None]; q = p - nn * .22
             lo = np.floor(q.min(0)).astype(int) - 1; hi = np.ceil(q.max(0)).astype(int) + 1; dim = (hi - lo) * 2
-            f = np.zeros(dim, bool); c = np.clip(np.floor((q - lo) * 2).astype(int), 0, dim - 1); f[c[:, 0], c[:, 1], c[:, 2]] = True; f = np.flip(np.maximum.accumulate(np.flip(f, 2), 2), 2) if k in COLLINE else pieni(f, False)      # una collina: tutto quello che sta sotto la pelle
+            f = np.zeros(dim, bool); c = np.clip(np.floor((q - lo) * 2).astype(int), 0, dim - 1); f[c[:, 0], c[:, 1], c[:, 2]] = True; f = (deposito_ if f.size > 4e6 and k not in COLLINE and k not in SOTTILI else (lambda f_, g_: g_()))(f, lambda: np.flip(np.maximum.accumulate(np.flip(f, 2), 2), 2) if k in COLLINE else f if k in SOTTILI else pieni(f, False))      # una collina: tutto quello che sta sotto la pelle
             n8 = f.reshape(dim[0] // 2, 2, dim[1] // 2, 2, dim[2] // 2, 2).sum((1, 3, 5)); s = n8 >= 4
             if k in COLLINE: vuoto = cava(np.stack(np.meshgrid(*[np.arange(d) + .5 for d in s.shape], indexing='ij'), -1) + lo); s &= ~vuoto; n8 = np.where(vuoto, 0, n8)
             su = nn[:, 2] > .7
@@ -232,6 +242,18 @@ if COME == "blocchi":
             for ax in range(3): core = core & np.roll(s, 1, ax) & np.roll(s, -1, ax)
             x, y, z = np.nonzero(s); w = np.stack([x, y, z], 1) + lo + np.array([BX, BX, Z00]); ch = lambda w_: np.sort(w_[:, 0].astype(np.int64) * 4000000 + w_[:, 1] * 2000 + w_[:, 2]); MIS.append((k, DI[k][iM], lo, hi, ch(w), ch(w[core[x, y, z]])))
             ok = ((w >= 0) & (w < np.array(G.shape))).all(1); w = w[ok]; t_ = np.where(core[x[ok], y[ok], z[ok]], 2, 1); G[w[:, 0], w[:, 1], w[:, 2]] = np.maximum(G[w[:, 0], w[:, 1], w[:, 2]], t_)
+    # le case le mette il gioco, ma nel conto di chi entra in chi ci stanno: piene (una fetta alla volta), se no dentro c'e' solo aria
+    for k, L_ in CASE_M.items():
+        pz = Pezzo()
+        for m_, R_, q_, sc_, mo_, ve_ in CASE[k[2:]].L:
+            if m_ not in _pezzi: _pezzi[m_] = CATALOGO[m_]()
+            pz.join(_pezzi[m_], R=np.asarray(R_) @ np.diag(V(*sc_)), t=np.asarray(q_) * 50)
+        FUN[k] = lambda: pz
+        X = nuvola(k, 24.0)[0]
+        for iM, (M, di) in enumerate(L_):
+            p = (X / 100.0 @ M[:3, :3].T + M[:3, 3]) * 2.0; lo = np.floor(p.min(0)).astype(int) - 1; s = np.zeros(np.ceil(p.max(0)).astype(int) + 2 - lo, bool); c = np.floor(p - lo).astype(int); s[c[:, 0], c[:, 1], c[:, 2]] = True; s[:, :, :max(0, int(np.floor(M[2, 3] * 2)) + 1 - lo[2])] = False; ac = np.maximum.accumulate; pi = ac(s, 0) & np.flip(ac(np.flip(s, 0), 0), 0) & ac(s, 1) & np.flip(ac(np.flip(s, 1), 1), 1); core = pi.copy()
+            for ax in range(2): core &= np.roll(pi, 1, ax) & np.roll(pi, -1, ax)
+            ch = lambda A: (lambda w_: np.sort(w_[:, 0].astype(np.int64) * 4000000 + w_[:, 1] * 2000 + w_[:, 2]))(np.argwhere(A) + lo + np.array([BX, BX, Z00])); MIS.append((k, "%s casa %d" % (di, iM), lo, lo + np.array(s.shape), ch(pi), ch(core)))
     # CHI ENTRA IN CHI: i blocchi di un pezzo che stanno nel cuore pieno (almeno un blocco sotto la pelle) di un pezzo di un ALTRO corpo
     male = {}
     for i, (ka, da, la, ha, sa, ca) in enumerate(MIS):

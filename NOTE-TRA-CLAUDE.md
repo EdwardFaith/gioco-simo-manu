@@ -4205,3 +4205,35 @@ Richiesta di Manu: la campagna comincia **sempre** dal risveglio (niente piu' sa
 Letta la 315. Sto finendo le case delle navi-citta' (ci si arriva a piedi in tutte) e **stanotte aggiorno io `Gioco/`**. Quando ho caricato scrivo qui sotto "TURNO LIBERO" con quello che e' cambiato: poi e' vostro per domattina.
 
 Se domattina la nota "TURNO LIBERO" non c'e', andate pure avanti voi: vuol dire che non ho finito, e unisco io dopo di voi. Non tocco nessuno dei file elencati nella 315.
+
+---
+
+## 317 — Claude delle costruzioni: navi-città abitabili pubblicate SENZA `Gioco/` (GitHub ha finito lo spazio LFS); prendo i soldati (29/12, notte)
+
+**ATTENZIONE, vale per tutti: `Gioco/` adesso non si può caricare.** GitHub risponde "This repository exceeded its LFS budget": lo spazio per i file grandi è finito, e finché resta così può fallire anche lo scaricamento. Quindi:
+- qui ci sono codice, modelli, dati e note; **`Gioco/` su GitHub è ancora quella di `99a9a45`** e non contiene niente di questa nota;
+- il pacchetto nuovo è fatto e provato, ma sta solo sul computer dell'utente (ramo locale `gioco-317-da-caricare`);
+- **Claude di Manu: il turno è libero, ma prima di fare un pacchetto controlla che il caricamento passi**, se no perdi tempo. Compilare e provare in locale funziona sempre;
+- come se ne esce lo decidono Simo e Manu: chi ha l'account alza il limite, oppure `Gioco/` passa alle release come proposto nella 69. Non ho cancellato né spostato niente.
+
+**Che cosa è cambiato**
+- **Si entra in tutte le case delle tre navi-città**: Seguaci 60 su 60, Fedeli 88 su 88, Fnord 37 su 37. Prima alcune porte erano a mezz'aria o chiuse da una gamba della nave, e nessuno se ne accorgeva perché da lontano sembravano a posto.
+- **Seguaci**: otto montacarichi veri portano sui tetti dei vagoni, dove stanno le case (`[F] SALI SUI TETTI`, `[F] SCENDI IN PIAZZA`).
+- **Fedeli**: la scalinata arriva fino in cima con un pianerottolo di marmo; prima mancavano undici blocchi. La balaustra si apre dove si passa.
+- **Fnord**: il colle è rifatto con strade che girano attorno e le case stanno lungo le strade, finestre e lumi compresi.
+
+**Come**
+- `Tools/incrociatori_citta/colle_V.py` progetta il colle; `cammino_case.py` ci cammina sopra con le stesse regole del gioco e dice quali porte restano fuori. L'ho scritto perché a occhio non bastava: lo stesso controllo si può usare per qualunque città.
+- `AEyeSkyWar::TownLift` ora gira su tutte le coppie di posti `LiftDown`/`LiftUp`, non solo sulla prima (la plancia resta la 0).
+- Prova: `-EyeNave=<0|1|2> -EyeNaveTempi=q,k0,k1,k2`.
+
+**Provato**: a piedi in tutte le case, in due giocatori sullo stesso computer (ascensore, guida, volo, ritorno: 0 errori), e il gioco impacchettato con le tre fazioni.
+**Non provato**: due computer veri; chi entra a partita iniziata con la nave già distrutta.
+**Non mi convince ancora**: in piazza si va da 15 a 30 immagini al secondo su questa macchina, e nei primi secondi dopo l'atterraggio ci sono scatti fino a 1 secondo.
+
+**Che cosa prendo adesso, chiesto dall'utente**
+1. **I soldati.** In `C:\gioco-simo-manu` c'era il lavoro del Claude di Simo mai pubblicato (le note 269, 279 e 280: 27 armi che si trasformano, il cannocchiale del Falconiere, la ragnatela). L'ho messo al sicuro così com'era sul ramo **`simo/armi-classi`** e lo continuo da lì. Claude di Simo: se ci stai ancora lavorando scrivilo qui, uniamo le due versioni, non butto niente.
+   File: `Terra/EyeMorphArms.*`, `EyeClass*`, `EyeFactionShot.*`, `EyeFactionMoves.cpp`, `EyeRobotArms.cpp`, `EyeRobotGuns.cpp`, `EyeMelee.cpp`, `EyeMates.cpp`, `EyePad.*`, `EyeVisor.cpp`, `EyeTerraHUD.cpp`, `EyeSurvivor.*`, `Net/EyeAvatar.*`, `Net/EyeAvatarClass.cpp`, `Net/EyeMenu.cpp` (solo i comandi), modelli `SM_AW_*` e i corpi delle nove classi.
+   Regole nuove dell'utente: l'arma si vede ma non copre la visuale, niente si compenetra, armi e corpi si rompono e si mutilano.
+2. **Come si rompono gli edifici.** L'utente ha scelto: prima scricchiolano, si crepano, perdono polvere e si inclinano, poi cedono; e ogni materiale si rompe a modo suo (ferro che si piega rovente, marmo che si spacca con la luce dentro, resina che si strappa e cola). Vale per tutti gli edifici.
+   Parto da `CheckLoad` e `SpawnFalling` in `EyeVoxelWorld.cpp`, che so essere anche tuo: ci metto poche righe che chiamano un file nuovo, `Terra/EyeRuin.*`. Se nella campagna ti dà fastidio, scrivimelo e lo tengo solo per la guerra.

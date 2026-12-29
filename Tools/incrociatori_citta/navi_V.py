@@ -7,7 +7,7 @@ def lungo(a, b):
 RG = lambda u: max(.12, math.sin(max(.02, min(.98, u)) * PI) ** .5)
 CRISM = Mat((.060, .105, .024), .30, 0, edge=(.17, .27, .07), glow=.055, var=.65)
 _c = open(os.path.join(W, "idee_V.py"), encoding="utf-8").read(); _c = _c[_c.index("def crisalide("):]; exec(_c[:_c.index("\n\n")].replace("MEMB", "CRISM"))
-VERDEN = Mat((.020, .026, .016), .16, .35, edge=(.10, .125, .055), var=.55); TERRAF = Mat((.062, .045, .031), .88, 0, edge=(.15, .10, .065), var=.6); UNGHIA = Mat((.060, .046, .030), .22, .15, edge=(.24, .19, .12), var=.4); PELLEV = Mat((.085, .040, .030), .30, 0, edge=(.18, .10, .07), var=.5)
+VERDEN = Mat((.020, .026, .016), .16, .35, edge=(.10, .125, .055), var=.55); BATTUTO = Mat((.165, .135, .092), .62, 0, edge=(.30, .25, .17), var=.7); TERRAF = Mat((.062, .045, .031), .88, 0, edge=(.15, .10, .065), var=.6); UNGHIA = Mat((.060, .046, .030), .22, .15, edge=(.24, .19, .12), var=.4); PELLEV = Mat((.085, .040, .030), .30, 0, edge=(.18, .10, .07), var=.5)
 
 
 def guscio(i):
@@ -147,13 +147,65 @@ def dentro_grotta(p):
         l = q.uniform(2.5, 8); loft(p, RESINA, [V(x, y, h) * 50, V(x + .3, y, h - l * .5) * 50, V(x, y + .3, h - l) * 50], [q.uniform(50, 100), 30, 3], (1, 0, 0), 9); q.random() < .4 and ball(p, MEMB, V(x + 1.5, y, h - 1.6) * 50, (60, 60, 84), seg=12, ring=8)
 
 
-def colle(x, y):
-    u = (x / 312) ** 2 + (y / 104) ** 2; return None if u > 1 else 104 * (1 - u) ** .8
+# La collina coi ripiani e le strade: la pianta la fa colle_V.py (una casa per ripiano, ogni porta su una strada che arriva a terra).
+PIANTA = np.load(os.path.join(W, "colle_V.npz")); PX, PY, PH = -340, -130, PIANTA["H"].astype(float); CASE_V = [("0123P"[int(h[0])], *h[1:]) for h in PIANTA["case"].tolist()]; VIE = [PIANTA["vie"][PIANTA["vie"][:, 3] == i][:, :3] for i in range(int(PIANTA["vie"][:, 3].max()) + 1)]
+
+
+def colle(x, y): return float(PH[int(np.clip(x - PX, 0, PH.shape[0] - 1)), int(np.clip(y - PY, 0, PH.shape[1] - 1))])
+def pelle(f, o):
+    """La superficie f = 0 (dentro: f > 0) di un campo su una griglia da un blocco: un vertice per cubetto, un quadrato per ogni spigolo che attraversa la pelle. o: l'angolo."""
+    s = f > 0; c = [s[a:s.shape[0] - 1 + a, b:s.shape[1] - 1 + b, d:s.shape[2] - 1 + d] for a in (0, 1) for b in (0, 1) for d in (0, 1)]; n = sum(x.astype(np.int8) for x in c); viva = (n > 0) & (n < 8); ID = np.full(viva.shape, -1, np.int64); I = np.argwhere(viva); ID[viva] = np.arange(len(I)); S_ = np.zeros((len(I), 3)); K = np.zeros(len(I))
+    ang = [(a, b, d) for a in (0, 1) for b in (0, 1) for d in (0, 1)]
+    for A in ang:
+        for ax in range(3):
+            if A[ax]: continue
+            B = list(A); B[ax] = 1; fa = f[I[:, 0] + A[0], I[:, 1] + A[1], I[:, 2] + A[2]]; fb = f[I[:, 0] + B[0], I[:, 1] + B[1], I[:, 2] + B[2]]; m = (fa > 0) != (fb > 0); t_ = np.where(m, fa / np.where(m, fa - fb, 1), 0); q_ = np.tile(np.array(A, float), (len(I), 1)); q_[:, ax] += t_; S_ += q_ * m[:, None]; K += m
+    vs = I + S_ / np.maximum(K, 1)[:, None] + V(*o); F = []
+    for ax in range(3):
+        u_, v_ = (ax + 1) % 3, (ax + 2) % 3; E0 = np.moveaxis(s, ax, 0); cross = np.moveaxis(E0[:-1] != E0[1:], 0, ax); P_ = np.argwhere(cross); P_ = P_[(P_[:, u_] > 0) & (P_[:, v_] > 0) & (P_[:, u_] < s.shape[u_] - 1) & (P_[:, v_] < s.shape[v_] - 1)]; d = lambda a, b: (lambda Q: ID[Q[:, 0], Q[:, 1], Q[:, 2]])(P_ - a * np.eye(3, dtype=int)[u_] - b * np.eye(3, dtype=int)[v_]); q_ = np.stack([d(1, 1), d(0, 1), d(0, 0), d(1, 0)], 1); dentro = s[P_[:, 0], P_[:, 1], P_[:, 2]]; F.append(np.where(dentro[:, None], q_, q_[:, ::-1]))
+    return vs, np.concatenate(F)
+def roccia():
+    nx, ny = PH.shape; HZ = int(PH.max()) + 4; fis = PIANTA["rete"] | PIANTA["muro"]; Hm = np.where(PH < .7, -4.0, PH); gx, gy = np.gradient(PH); g = np.hypot(gx, gy); ug, vg = gx / np.maximum(g, 1e-6), gy / np.maximum(g, 1e-6); X, Y = np.meshgrid(np.arange(nx), np.arange(ny), indexing='ij'); f = np.empty((nx, ny, HZ + 3), np.float32)
+    piano = np.abs(PH - np.round(PH)) < 1e-4; ripido = np.clip(g * 1.4 - .9, 0, 1) * ~fis
+    for k in range(HZ + 3):      # quota per quota: le pareti ripide hanno gli strati e le pieghe, i ripiani e le strade restano piani
+        z = k - 3 + .5; Q = np.stack([X, Y, X * 0 + z], -1).astype(float); on = rum(Q, .045, 7); st = (z / 4.6 + on * 1.3) % 1.0; w = ripido * (1.25 * st ** 2.2 + .55 * np.abs(np.sin((X * vg - Y * ug) * .33 + on * 5)) ** .7 + .5 * rum(Q, .21, 11) - .35)
+        a, b = np.clip(X + ug * w * 1.0, 0, nx - 1.001), np.clip(Y + vg * w * 1.0, 0, ny - 1.001); i, j = a.astype(int), b.astype(int); a, b = a - i, b - j; h = Hm[i, j] * (1 - a) * (1 - b) + Hm[i + 1, j] * a * (1 - b) + Hm[i, j + 1] * (1 - a) * b + Hm[i + 1, j + 1] * a * b; f[:, :, k] = h + ripido * rum(Q, .5, 6) * .35 + (~fis & (g < .6) & (PH > .7)) * (rum(Q, .3, 5) * .25 + .1) - z
+    return pelle(f, (PX + .5, PY + .5, -2.5))
 def monte(p):
-    nx, ny = 260, 110; X, Y = np.meshgrid(np.linspace(-1, 1, nx) * 312, np.linspace(-1, 1, ny) * 106, indexing='ij'); u = np.clip((X / 312) ** 2 + (Y / 106) ** 2, 0, 1); Q = np.stack([X, Y, X * 0], -1); Z = 104 * (1 - u) ** .8; Z = Z + 2.6 * np.sin(Z / 9.0 * 2 * PI) / (2 * PI) * 3 + (rum(Q, .05, 3) * 4 + rum(Q, .15, 5) * 1.8 + rum(Q, .5, 6) * .5) * np.clip((1 - u) * 6, 0, 1) - 2; N = np.stack([X * 0, X * 0, X * 0 + 1.0], -1); Xc, Yc, Zc_ = (((a[:-1, :-1] + a[1:, 1:]) / 2) for a in (X, Y, Z)); buchi = np.zeros(Xc.shape, bool)
-    for xm, e in BOCCHE: buchi |= (((Xc - xm) / 7.6) ** 2 + (np.maximum(Zc_, 0) / 14.0) ** 2 < 1) & (Yc * e > 60)
-    griglia(p, TERRAF, np.stack([X, Y, Z], -1) * 50, N, 60, np.clip(.8 + rum(Q, .06, 9) * .7, .3, 1.6), buchi); q = random.Random(9)
-    for _ in range(26): x0, y0 = q.uniform(-250, 220), q.uniform(-60, 60); tube(p, MEMB if q.random() < .5 else PELLEV, [V(x, y, (colle(x, y) or 0) + .5) * 50 for x, y in ((x0, y0), (x0 + 20, y0 * .8 + 8), (x0 + 42, y0 * .6 - 6), (x0 + 66, y0 * .9))], q.uniform(40, 90), 18, seg=10)
+    nx, ny = PH.shape; dep = os.path.join(W, "deposito", "monte_%d.npz" % (int(PH.sum() * 100) % 10 ** 9))      # si calcola una volta sola per ogni pianta
+    if not os.path.exists(dep): os.makedirs(os.path.dirname(dep), exist_ok=True); vs, F = roccia(); np.savez(dep, vs=vs.astype(np.float32), F=F.astype(np.int32))
+    d_ = np.load(dep); vs, F = d_["vs"].astype(float), d_["F"].astype(np.int64); c = vs[F].mean(1); via = c[:, 2] < -1.2
+    for xm, e in BOCCHE: via |= (((c[:, 0] - xm) / 7.6) ** 2 + (np.maximum(c[:, 2], 0) / 14.0) ** 2 < 1) & (c[:, 1] * e > 60)
+    F = F[~via]; c = c[~via]; n = np.cross(vs[F[:, 2]] - vs[F[:, 0]], vs[F[:, 3]] - vs[F[:, 1]]); n = n[:, 2] / np.maximum(np.linalg.norm(n, axis=1), 1e-9); strada = PIANTA["rete"][np.clip((c[:, 0] - PX).astype(int), 0, nx - 1), np.clip((c[:, 1] - PY).astype(int), 0, ny - 1)] & (np.abs(n) > .55)
+    for m, G, k in ((TERRAF, F[~strada], .8), (BATTUTO, F[strada], 1.0)): us = np.unique(G); mp = np.full(len(vs), -1); mp[us] = np.arange(len(us)); p.add(vs[us] * 50, [tuple(x) for x in mp[G].tolist()], m, np.clip(k + rum(vs[us], .06, 9) * .5 + rum(vs[us], .4, 4) * .2, .3, 1.5))
+def lumi(p):
+    """I lampioni del nido: bulbi verdi su un gambo di resina, ai bordi delle strade."""
+    q = random.Random(9); fatti_ = []; no = PIANTA["muro"] | PIANTA["rete"]
+    for via in VIE:
+        L = np.r_[0, np.cumsum(np.hypot(*np.diff(via[:, :2], axis=0).T))]
+        for n, l in enumerate(np.arange(5, L[-1] - 3, 13.0)):
+            i = min(len(L) - 2, int(np.searchsorted(L, l)) - 1); d = via[i + 1, :2] - via[i, :2]; d = d / max(1e-6, np.hypot(*d)); e = 1 if n % 2 else -1; x, y = via[i, :2] + V(-d[1], d[0])[:2] * e * 2.9
+            I, J = int(x - PX), int(y - PY); z = colle(x, y)
+            if PIANTA["muro"][I, J] or abs(z - via[i, 2]) > 1.6 or any(math.hypot(x - a, y - b) < 7 for a, b in fatti_): continue
+            fatti_.append((x, y)); c = V(x, y, z - .4) * 50; h = q.uniform(120, 175); w = V(q.uniform(-22, 22), q.uniform(-22, 22), 0); tube(p, RESINA, [c, c + V(0, 0, h * .5) + w * .3, c + V(0, 0, h) + w], 15, 8, seg=7, n=7); loft(p, CHIT, [c + V(0, 0, h) + w + V(0, 0, a) for a in (-8, 6, 20, 26)], [6, 20, 27, 24], (1, 0, 0), 9); ball(p, MEMB, c + w + V(0, 0, h + 34), (24, 24, 32), seg=12, ring=8)
+
+
+# ------------------------------------------------------------------ il montaggio
+def finestre(p):
+    """Gli occhi della roccia: finestre tonde nelle pareti alte fra un ripiano e l'altro, col bordo di chitina e le ciglia."""
+    q = random.Random(12); gx, gy = np.gradient(PH); g = np.hypot(gx, gy); no = PIANTA["muro"] | PIANTA["rete"]; I = np.argwhere((g > 2.4) & ~no & (PH > 8)).tolist(); q.shuffle(I); fatte = []
+    for i, j in I:
+        if len(fatte) >= 95: break
+        u = -V(gx[i, j], gy[i, j], 0) / g[i, j]; x, y = i + PX + .5, j + PY + .5; giu = [float(PH[int(np.clip(i + u[0] * k, 0, PH.shape[0] - 1)), int(np.clip(j + u[1] * k, 0, PH.shape[1] - 1))]) for k in range(-3, 6)]; lo, hi = min(giu), max(giu)
+        if hi - lo < 13: continue
+        z = lo + (hi - lo) * q.uniform(.38, .72); r = q.uniform(.75, 1.35)
+        if any((x - a) ** 2 + (y - b) ** 2 + (z - c_) ** 2 < 100 for a, b, c_ in fatte) or any(abs(x - xm) < 14 and y * e > 58 and z < 24 for xm, e in BOCCHE): continue
+        k = next((k for k in np.arange(6, -4, -.25) if PH[int(np.clip(x + u[0] * k - PX, 0, PH.shape[0] - 1)), int(np.clip(y + u[1] * k - PY, 0, PH.shape[1] - 1))] > z), None)
+        if k is None: continue
+        o = V(x + u[0] * (k + .45), y + u[1] * (k + .45), z); s_ = V(-u[1], u[0], 0); su = V(0, 0, 1); fatte.append((x, y, z)); cer = [(o + (s_ * math.cos(a) * r * .82 + su * math.sin(a) * r)) * 50 for a in np.linspace(0, 2 * PI, 19)]; tube(p, CHIT, cer, 17, 17, seg=7, n=18)
+        ball(p, MEMB, (o - u * .22) * 50, (r * 40, r * 40, r * 50), seg=14, ring=9)
+        for a in np.linspace(.5, PI - .5, 5): b = o + s_ * math.cos(a) * r * .86 + su * math.sin(a) * r * 1.04; loft(p, OSSO, [b * 50, (b + u * .55 + su * .18) * 50, (b + u * .95 - su * .12) * 50], [8, 5, 1.2], (0, 0, 1), 5)
+        if q.random() < .5: tube(p, RESINA, [(o - su * r) * 50, (o - su * (r + 1.6) + u * .1) * 50, (o - su * (r + 3.4) + s_ * .3) * 50], 12, 4, seg=6, n=7)
 
 
 # ------------------------------------------------------------------ il montaggio
@@ -177,12 +229,8 @@ def costruisci():
         for e in SY:
             with corpo("ala%d_%d" % (j, e), "nave"): ala_membrana(L, W_, j)
     with corpo("citta", "nave"):
-        posa("monte", lambda: P3(monte)); q = random.Random(4); fatte = []; [lampada((x, y, (colle(x, y) or 0) + 34), (.62, 1, .32), 20000, 12) for x, y in ((-190, 0), (-110, 30), (60, -20), (130, 10), (200, 0))]
-        for _ in range(9000):
-            x, y = q.uniform(-286, 262), q.uniform(-84, 84); h = colle(x, y)
-            if h is None or h < 20 or math.hypot(x + 50, y) < 58 or any(math.hypot(x - a, y - b) < 28 for a, b in fatte): continue
-            fatte.append((x, y)); s = .86 * q.uniform(.95, 1.10); R = Rz(q.uniform(0, 360)); CONI.append((casa("2_%d" % q.randrange(4), (x, y, h - 4), 0, s, R), V(x, y, h - 4), R, s, math.hypot(x + 50, y * 1.5) / 320 + q.uniform(-.05, .05)))
-        CONI.append((casa("2_P", (-50, 0, 97), 0, 1.10), V(-50, 0, 97), E3, 1.10, 0.0))
+        posa("monte", lambda: P3(monte)); posa("lumi", lambda: P3(lumi)); posa("finestre", lambda: P3(finestre)); q = random.Random(4); [lampada((x, y, colle(x, y) + 34), (.62, 1, .32), 20000, 12) for x, y in ((-190, 0), (-110, 30), (60, -20), (130, 10), (200, 0))]
+        for k, x, y, z, s, g in CASE_V: CONI.append((casa("2_" + k, (x, y, z), 0, s, Rz(g)), V(x, y, z), Rz(g), s, 0.0 if k == "P" else math.hypot(x + 50, y * 1.5) / 320 + q.uniform(-.05, .05)))
     with corpo("citta"):
         posa("dentro_grotta", lambda: P3(dentro_grotta)); [posa("bocca_c", lambda: P3(bocca_c), (xm, e * 104 * math.sqrt(1 - (xm / 312) ** 2) - e * 2.0, 0), Rz(90 * e)) for xm, e in BOCCHE]; [lampada((x, 0, 30), (.55, 1, .25), 26000, 8) for x in (-200, -86, 20, 120, 214)]
     for k in range(len(NIDI)):
@@ -259,6 +307,13 @@ def costruisci_dentro():
 def d_grotta(): ripresa((40, -14, 8), (-86, 2, 34), 18, 60, (200, 3000), .9, ((.7, 1, .5), .3, 40), CIELOV)
 def d_ganglio(): ripresa((170, 22, 9), (214, 0, 14), 20, 60, (200, 3000), .9, ((.7, 1, .5), .3, 40), CIELOV)
 def d_bocca(): ripresa((92, 150, 8), (74, 98, 9), 24, 60, (200, 3000), .8, SOLO if "SOLO" in globals() else ((.95, .84, .74), 3.0, 32), CIELOV)
+def foto_piedi(): c, g = (294, -82, 7), (150, 10, 54); posizioni_terra(); mondo(450, 2400, 100, 620, libero=sgombra(c, g, 560)); ripresa(c, g, 24, 64, (700, 3000), cielo=CIELOV)
+FOTO["piedi"] = foto_piedi
+def foto_strade(): c, g = (250, -190, 190), (60, 0, 50); posizioni_terra(); mondo(300, 1800, 60, 620, libero=sgombra(c, g, 560)); ripresa(c, g, 26, 60, (900, 4200), 1.1, cielo=CIELOV)
+def foto_colle():
+    """Solo la collina, col sole di lato: per guardare strade e pareti."""
+    posizioni_terra(); [setattr(o, "hide_render", True) for o in bpy.data.objects if o.type == 'MESH' and not (o.parent and o.parent.name == "C_citta")]; ripresa((330, -260, 210), (30, 0, 45), 30, 60, (900, 6000), .8, cielo=CIELOV)
+FOTO["strade"] = foto_strade; FOTO["colle"] = foto_colle
 FOTO.update(grotta=d_grotta, ganglio=d_ganglio, bocca=d_bocca)
 
 
