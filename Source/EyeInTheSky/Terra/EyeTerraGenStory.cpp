@@ -316,7 +316,7 @@ namespace EyeTerra
 		static const uint8 Home[3][4] = { { 70, 60, 64, 52 }, { 80, 48, 58, 74 }, { 63, 46, 60, 72 } };
 		static const uint8 Story[4][4] = { { 92, 86, 52, 24 }, { 66, 62, 46, 50 }, { 84, 66, 58, 86 }, { 46, 52, 54, 62 } };
 		if (Scene >= 11) { return Story[FMath::Clamp(Scene / 10 - 1, 0, 3)][FMath::Clamp(Scene % 10 - 1, 0, 3)]; }
-		return Scene >= 5 ? Home[FMath::Min<int32>(Style, 2)][FMath::Clamp(Scene - 5, 0, 3)] : 78;
+		return Scene >= 5 ? FMath::Max<int32>(Home[FMath::Min<int32>(Style, 2)][FMath::Clamp(Scene - 5, 0, 3)], TownHeight(FMath::Min<uint8>(Style, 2), FMath::Clamp(Scene - 5, 0, 3))) : 78;
 	}
 
 	// ------------------------------------------------------------------ I RELITTI NEL PAESE VUOTO

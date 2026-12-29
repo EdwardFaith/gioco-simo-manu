@@ -727,6 +727,7 @@ namespace EyeTerra
 
 	void StampScene(FStamp& St, const FBuilding& B, int32 LotX, int32 LotY, int32 Sx, int32 Sy, int32 Pl, bool bAlive)
 	{
+		if (B.Scene == 9) { return; }   // (Claude delle costruzioni) il palazzo della capitale: quattro lotti, lo fa EyeTown::StampPalaces
 		// lo spazio: il lotto meno la strada e il marciapiede (sui viali e' piu' stretto)
 		const float Q = (64.f - FMath::Max(Sx, Sy)) * 0.5f - 1.5f;
 		const FVector3f O(LotX + Sx + (64.f - Sx) * 0.5f, LotY + Sy + (64.f - Sy) * 0.5f, (float)B.Ground);
@@ -743,6 +744,7 @@ namespace EyeTerra
 		}
 		// 1..4 i monumenti, 5..8 le case della razza, 11..54 le citta' della trama (tema * 10 + quale)
 		if (bStory) { StampStory(S, Q, B.Scene / 10 - 1, B.Scene % 10 - 1); return; }
+		if (B.Scene >= 5 && Q > 23.f) { StampTownHouse(S, P, Q, B.Style, FMath::Clamp((int32)B.Scene - 5, 0, 3), bAlive); return; }   // (Claude delle costruzioni) le case scolpite; sui viali larghi non c'e' posto
 		if (B.Scene >= 5) { StampHome(S, P, Q, B.Style, FMath::Clamp((int32)B.Scene - 5, 0, 3), bAlive); return; }
 		const int32 K = FMath::Clamp((int32)B.Scene - 1, 0, 3);
 		if (B.Style == 0) { switch (K) { case 0: Guardian(S, P, Q); break; case 1: EyeTower(S, P, Q); break; case 2: Foundry(S, P, Q); break; default: PropagandaArch(S, P, Q); break; } }

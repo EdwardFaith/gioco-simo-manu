@@ -2,6 +2,7 @@
 #include "Terra/EyeTerraStamp.h"
 #include "Math/RandomStream.h"
 #include "Terra/EyeBarracksPlan.h"
+#include "Terra/EyeTerraSculpt.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/Optional.h"
 
@@ -1120,6 +1121,7 @@ namespace EyeTerra
 		{
 			return B;
 		}
+		if (EyeTown::PalaceLot(City, LotX, LotY, B)) { return B; }   // (Claude delle costruzioni) il palazzo della capitale
 		const uint32 H = Hash(LotX, LotY, City.Seed ^ 0xB111Du);
 		if (Hash01(H) < 0.1f && !(City.Center == FIntPoint(0, 0) && LotX == 1 && LotY == -3))
 		{
