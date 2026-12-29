@@ -6,6 +6,7 @@
 #include "Terra/EyeHudFocus.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeSpiderBot.h"
+#include "Terra/EyeStory.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeTerraDirector.h"
@@ -112,6 +113,7 @@ namespace
 	{
 		static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("nomenu"));
 		static const bool bAsk = FParse::Param(FCommandLine::Get(), TEXT("EyeCompagni")) || FParse::Param(FCommandLine::Get(), TEXT("EyeCompagniTest"));
+		if (EyeStory::Active()) { return false; }   // (Claude di Manu) in campagna non stai con nessuno: c'e' solo B-E-P-E
 		return (!bTest || bAsk) && !EyeNet::IsNet(Me) && !EyeFrontline::On(Me) && Me->GetFaction() >= 0 && Me->GetFaction() < 3;
 	}
 	/** Force: anche sopra un'altra frase (ordini, a terra). */

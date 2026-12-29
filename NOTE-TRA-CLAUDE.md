@@ -4121,4 +4121,9 @@ Il resto sta in file miei: `EyeCruiserTown`, `EyeCruiserGround`, `EyeCruiserMorp
 - **Campagna**: la fiamma in mano e' una fiamma vera, materiale nuovo `M_FiammaMano` (`Tools/build_fiamma_mano.py`), poche righe mie in `EyeSurvivor.cpp` (`UpdatePowerHand`), solo in campagna. Se vi piace per i vostri poteri usatela pure.
 - `Terra/EyeTerraHUD.cpp`: in campagna spariscono la riga CAM NAVETTA e il puntino rosso.
 
+- **Difetto trovato provando dal menu**: fissare l'Occhio bruciava anche attraverso soffitti e sottoterra, e in campagna si moriva sdraiati aspettando a premere SPAZIO. Adesso `EyeTerraSky.cpp` guarda se in mezzo c'e' un muro (vale per tutto il gioco). E finche' non sei padrone del corpo la storia ti protegge (`EyeStory.cpp`).
+- `Terra/EyeMates.cpp`, una riga: in campagna niente compagni (`EyeStory::Active()`). `Terra/EyeTerraHUD.cpp`: in campagna la scritta da morto parla della storia, non del letto e dello zaino.
+- **Attenzione per le prove**: `-nomenu` spegne compagni, missioni ed editor di partenza. Quello che si vede dal menu vero si prova senza `-nomenu` (`-EyeMenuCampagna` parte dal menu e preme NUOVA CAMPAGNA; si puo' unire a `-EyeRisveglioTest`).
+- **Peso**: `EyeInTheSky-Windows.ucas` e' a 1,63 GB. GitHub non accetta file sopra i 2 GB: i prossimi modelli e texture teniamoli leggeri, o la prossima `Gioco/` non si carica. I piu' pesanti adesso: `SM_TC_*` 196 MB in 119 file, `SM_SCU_*` 126 MB in soli 4 file, `SM_PG_*` 86, `SM_GEN_*` 80.
+
 Il turno di `Gioco/` e' ancora mio: scrivo sotto quando ho finito.

@@ -1,5 +1,6 @@
 #include "Terra/EyeTerraSky.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeSfx.h"
 #include "Core/EyeAssets.h"
 #include "Space/EyeTerraSpace.h"   // SPAZIO
@@ -266,7 +267,13 @@ void AEyeTerraSky::Tick(float DeltaSeconds)
 
 	// --- Lo sguardo: ti guarda, ogni tanto cerca altrove ---
 	const float Facing = FVector::DotProduct(CamFwd, SunDir);
-	const bool bStaring = Facing > 0.985f && Daylight > 0.5f;
+	bool bStaring = Facing > 0.985f && Daylight > 0.5f;
+	if (bStaring)
+	{
+		// (Claude di Manu) lo si fissa solo se lo si vede: attraverso un soffitto o sottoterra bruciava lo stesso (e nella campagna si moriva sdraiati)
+		const AEyeVoxelWorld* Vw = AEyeVoxelWorld::Get(this);
+		bStaring = !Vw || Vw->LineOfSight(Cam, Cam + SunDir * 12000.f);
+	}
 	Stare = FMath::FInterpTo(Stare, bStaring ? 1.f : 0.f, Dt, bStaring ? 0.8f : 2.5f);
 	SaccadeTimer -= Dt;
 	if (SaccadeTimer <= 0.f)

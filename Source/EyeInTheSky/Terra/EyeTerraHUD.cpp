@@ -814,8 +814,9 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		Text(TEXT("SEI MORTO"), SW * 0.5f, SH * 0.38f, CBlood, 3.f * U, true);
 		FVector Bed;
 		const bool bBed = Base && Base->GetBed(Bed);
-		Text(bBed ? TEXT("TI RISVEGLI NEL TUO LETTO") : TEXT("TI RISVEGLI DOVE SEI NATO"), SW * 0.5f, SH * 0.5f, CBone * FLinearColor(1, 1, 1, A), 1.2f * U, true);
-		Text(TEXT("META' DELLO ZAINO E' PERSA"), SW * 0.5f, SH * 0.56f, CDim, 0.8f * U, true);
+		const bool bTale = EyeStory::Active();   // (Claude di Manu) in campagna salti in un altro rottame, e lo zaino non c'e'
+		Text(bTale ? TEXT("IL CORPO E' ROTTO. TU NO.") : (bBed ? TEXT("TI RISVEGLI NEL TUO LETTO") : TEXT("TI RISVEGLI DOVE SEI NATO")), SW * 0.5f, SH * 0.5f, CBone * FLinearColor(1, 1, 1, A), 1.2f * U, true);
+		Text(bTale ? TEXT("B-E-P-E STA CERCANDO UN ALTRO ROTTAME") : TEXT("META' DELLO ZAINO E' PERSA"), SW * 0.5f, SH * 0.56f, CDim, 0.8f * U, true);
 		Text(FString::Printf(TEXT("%d uccisi    %d punti"), P->GetKills(), P->GetScore()), SW * 0.5f, SH * 0.61f, CDim, 0.8f * U, true);
 		return;
 	}

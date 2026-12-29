@@ -394,7 +394,8 @@ namespace EyeStory
 			S.bOn = true; S.Chapter = 1; S.Step = EyeAwakening::Load; S.T = 0.f; DeadAt = FVector::ZeroVector;
 			EyeTalk::GAuto = Test();
 		}
-		if (!S.bOn) { return; }
+		static bool bKept = false;   // e' la storia che ti protegge adesso
+		if (!S.bOn) { if (bKept) { bKept = false; P->bGodMode = false; } return; }
 		P->StoryKit(S.bHand);
 		S.T += Dt; S.BootT += Dt; S.LineT += Dt; if (S.TitleT >= 0.f) { S.TitleT += Dt; }
 		S.White = FMath::Max(0.f, S.White - Dt * 1.6f);
@@ -425,7 +426,9 @@ namespace EyeStory
 			Say(TEXT(""), TEXT("UN ALTRO CORPO. UN ALTRO ME."), 2.6f);
 			Say(TEXT("B-E-P-E"), TEXT("PRESO! STAVI CADENDO DI NUOVO NEL MURO. NON FARLO PIU'."), 3.6f);
 		}
-		if (Test()) { P->bGodMode = true; }
+		// finche' non sei padrone del corpo (schermo nero, telecamere, risveglio, dialoghi) niente ti puo' uccidere
+		const bool bKeep = Test() || S.bLock || S.Screen != EScreen::None || EyeTalk::On();
+		if (bKeep || bKept) { P->bGodMode = bKeep; bKept = bKeep; if (bKeep && !Test() && S.Step < EyeAwakening::Bench) { P->Heal(100.f); } }
 		P->AddPowerEnergy(Dt * 7.f);   // niente siringhe qui: il braccio si ricarica da solo
 		if (Test()) { EyeAwakening::Play(P, W); if (S.bThrust) { if (AEyeWingShip* Sh = AEyeWingShip::Mine(P); Sh && P->IsRiding()) { Sh->DebugFly(FVector(-1500.f, -200.f, 1700.f)); } } }
 		EyeAwakening::Tick(P, W, Dt);
