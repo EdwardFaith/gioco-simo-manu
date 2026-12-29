@@ -10,6 +10,7 @@
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeVoxelWorld.h"
+#include "UnrealClient.h"
 
 namespace
 {
@@ -22,6 +23,7 @@ namespace
 	TArray<FPass> Passing;
 	float Under = 0.f, UnderHold = 0.f;                // sotto tiro
 	double LastPass = -100.0;
+	int32 Heard[2] = {};
 
 	bool Off() { static const bool b = FParse::Param(FCommandLine::Get(), TEXT("EyeNienteScoppio")); return b; }
 
@@ -133,6 +135,28 @@ void EyeBlast::Tick(const UObject* Ctx, float Dt)
 	EyeMotion::Spring(NodY, NodYV, 0.f, 9.f, Dt);
 	const AEyeSurvivor* Me = EyeNet::LocalSurvivor(Ctx);
 	if (!Me || Me->IsDead()) { Stun = 0.f; Under = 0.f; Passing.Reset(); return; }
+	// -EyeSibiloTest: una raffica che passa accanto alla testa, una cannonata sopra, e uno sparo lontano che non deve fischiare
+	static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeSibiloTest"));
+	if (bTest)
+	{
+		static int32 St = 0;
+		static double T0 = 0.0;
+		const double W = Ctx->GetWorld()->GetTimeSeconds();
+		const FRotator VR(0.f, Me->GetViewYaw(), 0.f);
+		const FVector E = Me->GetEye(), Fw = VR.Vector(), Rt = FRotationMatrix(VR).GetUnitAxis(EAxis::Y);
+		AEyeTerraFX* FX = AEyeTerraFX::Get(Ctx);
+		if (W > 20.0 && FX && W > T0 + 0.12 && St < 14)
+		{
+			T0 = W;
+			const float Sd = St % 2 ? 120.f : -160.f;
+			if (St < 10) { FX->Tracer(E + Fw * 6000.f + Rt * Sd * 2.f + FVector(0, 0, 60.f), E - Fw * 3000.f + Rt * Sd * 0.5f, FLinearColor(1.f, 0.6f, 0.3f), 32000.f, 2.4f); }
+			else if (St == 10) { FX->Shell(E + Fw * 9000.f + FVector(0, 0, 900.f), E - Fw * 9000.f + FVector(0, 0, 900.f), FLinearColor(1.f, 0.6f, 0.3f), 9000.f, 12.f); }
+			else if (St == 11) { FX->Tracer(E + Fw * 6000.f + Rt * 1500.f, E - Fw * 3000.f + Rt * 1500.f, FLinearColor(1.f, 0.6f, 0.3f), 32000.f, 2.4f); }
+			if (St == 9) { FScreenshotRequest::RequestScreenshot(TEXT("Sibilo"), true, false); }
+			++St;
+		}
+		else if (St == 14 && W > T0 + 2.5) { UE_LOG(LogTemp, Display, TEXT("EyeSibiloTest: suonati piccoli %d (servono 8-10), grossi %d (serve 1), sotto tiro adesso %.2f: %s"), Heard[0], Heard[1], Under, Heard[0] >= 8 && Heard[0] <= 10 && Heard[1] == 1 ? TEXT("OK") : TEXT("SBAGLIATO")); ++St; FGenericPlatformMisc::RequestExit(false); }
+	}
 	UnderHold -= Dt;
 	if (UnderHold <= 0.f) { Under = FMath::Max(0.f, Under - Dt * 0.55f); }
 	const double Now = Ctx->GetWorld()->GetTimeSeconds();
@@ -141,6 +165,7 @@ void EyeBlast::Tick(const UObject* Ctx, float Dt)
 		const FPass P = Passing[i];
 		if (Now < P.At) { continue; }
 		Passing.RemoveAtSwap(i);
+		++Heard[P.bBig ? 1 : 0];
 		if (UEyeSfx* Sfx = UEyeSfx::Get(Ctx)) { Sfx->Play(P.bBig ? TEXT("sibilo_grosso") : TEXT("sibilo"), P.Pos, P.Vol, FMath::FRandRange(0.9f, 1.12f), P.bBig ? 16000.f : 2600.f); }
 		if (!P.bBig) { NodRV += P.Side * 26.f * P.Vol; NodPV -= 15.f * P.Vol; NodYV += P.Side * 9.f * P.Vol; }   // uno scatto piccolo, dalla parte opposta
 	}
@@ -181,8 +206,7 @@ void EyeBlast::Whizz(const UObject* Ctx, const FVector& From, const FVector& To,
 	Under = FMath::Min(1.f, Under + (bBig ? 0.2f : 0.15f) * K * Foe);
 	UnderHold = 0.7f;
 	static const bool bSay = FParse::Param(FCommandLine::Get(), TEXT("EyeSibiloDi"));
-	static int32 Count[2] = {};
-	if (++Count[bBig ? 1 : 0]; bSay) { UE_LOG(LogTemp, Display, TEXT("EyeSibilo: %s a %.0f cm, sotto tiro %.2f (piccoli %d, grossi %d)"), bBig ? TEXT("grosso") : TEXT("piccolo"), M, Under, Count[0], Count[1]); }
+	if (bSay) { UE_LOG(LogTemp, Display, TEXT("EyeSibilo: %s a %.0f cm, sotto tiro %.2f (suonati piccoli %d, grossi %d)"), bBig ? TEXT("grosso") : TEXT("piccolo"), M, Under, Heard[0], Heard[1]); }
 }
 
 void EyeBlast::Boom(const UObject* Ctx, const FVector& Pos, float Radius)

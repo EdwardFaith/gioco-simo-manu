@@ -1,4 +1,5 @@
 #include "Terra/EyeHorde.h"
+#include "Terra/EyeBlastFeel.h"
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeBarracksPlan.h"
 #include "Terra/EyeCityShield.h"
@@ -1644,6 +1645,7 @@ void AEyeHorde::Tracer(const FVector& From, const FVector& To, int32 Side, uint8
 	static const bool bNoFx = FParse::Param(FCommandLine::Get(), TEXT("EyeHordeNoFx"));
 	AEyeTerraFX* FX = bNoFx ? nullptr : AEyeTerraFX::Get(this);
 	if (!FX) { return; }
+	EyeBlast::Whizz(this, From, To, 32000.f, Kind == EyeHordeKind::Tank || Kind == EyeHordeKind::Rocket);   // (Claude di Manu) se ti sfiora, fischia
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	const FVector Cam = (PC && PC->PlayerCameraManager) ? PC->PlayerCameraManager->GetCameraLocation() : GetActorLocation();
 	const float CD = FMath::Min(FVector::Dist(Cam, From), FVector::Dist(Cam, To));

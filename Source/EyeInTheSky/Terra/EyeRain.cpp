@@ -174,6 +174,17 @@ void AEyeRain::UpdateRain(float Dt, const FVector& Cam, float Rate)
 	RainISM->BatchUpdateInstancesTransforms(0, Xf, true, false, true);
 }
 
+void AEyeRain::Chimney(const FVector& Mouth, float Wide)
+{
+	FChimney* Slot = nullptr;
+	for (FChimney& C : Chims) { if (FVector::DistSquared(C.Mouth, Mouth) < 2500.f) { Slot = &C; break; } }
+	if (!Slot) { for (FChimney& C : Chims) { if (C.Until < Time) { Slot = &C; Slot->Born = Time; break; } } }
+	if (!Slot) { if (Chims.Num() >= MaxChims) { return; } Slot = &Chims.AddDefaulted_GetRef(); Slot->Born = Time; }
+	Slot->Mouth = Mouth;
+	Slot->Wide = Wide;
+	Slot->Until = Time + 2.f;
+}
+
 void AEyeRain::UpdateSmoke(float Dt, const FVector& Cam, float Alt)
 {
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
@@ -182,7 +193,7 @@ void AEyeRain::UpdateSmoke(float Dt, const FVector& Cam, float Alt)
 	{
 		SmokeISM->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
 		SmokeISM->SetMaterial(0, EyeAssets::Material(TEXT("M_TerraSmoke")));
-		SmokeXf.Init(FTransform(FQuat::Identity, Cam - FVector(0, 0, 50000.f), FVector::ZeroVector), MaxCols * Puffs);
+		SmokeXf.Init(FTransform(FQuat::Identity, Cam - FVector(0, 0, 50000.f), FVector::ZeroVector), MaxCols * Puffs + MaxChims * ChimPuffs);
 		SmokeISM->AddInstances(SmokeXf, false, false, false);
 	}
 	ColTimer -= Dt;
@@ -207,9 +218,31 @@ void AEyeRain::UpdateSmoke(float Dt, const FVector& Cam, float Alt)
 			Cols.Sort([&Cam](const FColumn& A, const FColumn& B) { return FVector::DistSquared2D(A.Base, Cam) < FVector::DistSquared2D(B.Base, Cam); });
 			if (Cols.Num() > MaxCols) { Cols.SetNum(MaxCols); }
 		}
-		SmokeISM->SetVisibility(Cols.Num() > 0);
+		SmokeISM->SetVisibility(Cols.Num() > 0 || Chims.Num() > 0);
 	}
-	if (Cols.Num() == 0) { return; }
+	// le ciminiere vicine: stessa stoffa, piu' piccole. Spente, l'ultimo fumo sale e si perde
+	for (int32 c = 0; c < MaxChims; ++c)
+	{
+		const FChimney* C = Chims.IsValidIndex(c) ? &Chims[c] : nullptr;
+		const float Speed = 0.11f, Off = C ? FMath::Max(0.f, Time - C->Until) * Speed : 2.f, Up = C ? (Time - C->Born) * Speed : 0.f;
+		for (int32 k = 0; k < ChimPuffs; ++k)
+		{
+			const int32 I = MaxCols * Puffs + c * ChimPuffs + k;
+			const float A = FMath::Frac(k / (float)ChimPuffs + Time * Speed);
+			if (!C || A < Off || A > Up) { SmokeXf[I].SetScale3D(FVector::ZeroVector); continue; }
+			const float Ph = k * 2.4f + c * 5.1f, Mw = C->Wide, Bend = FMath::Pow(A, 1.5f);
+			const FVector P = C->Mouth + FVector(Bend * Mw * 9.f + FMath::Sin(Ph + A * 5.f) * Mw * 0.55f * A, Bend * Mw * 3.4f + FMath::Cos(Ph * 1.7f + A * 4.f) * Mw * 0.55f * A, FMath::Pow(A, 1.25f) * Mw * 14.f - Mw * 0.45f);
+			const float D = FVector::Dist(P, Cam);
+			const float S = Mw * 0.01f * FMath::Lerp(1.7f, 7.f, FMath::Pow(A, 0.85f)) * (0.85f + 0.3f * FMath::Frac(k * 0.618f));
+			const float Fade = FMath::Clamp((D - S * 70.f) / 500.f, 0.f, 1.f);
+			SmokeXf[I] = FTransform(FQuat::Identity, P, FVector(S) * (Fade > 0.f ? 1.f : 0.f));
+			const float Dark = FMath::Lerp(0.15f, 0.27f, A);
+			const float Data[4] = { Dark * 1.04f, Dark, Dark * 0.97f, 0.42f * FMath::Min(1.f, A * 14.f) * FMath::Pow(1.f - A, 0.9f) * Fade };
+			SmokeISM->SetCustomData(I, MakeArrayView(Data, 4), false);
+		}
+	}
+	for (int32 c = Chims.Num() - 1; c >= 0 && Chims[c].Until + 10.f < Time; --c) { Chims.Pop(EAllowShrinking::No); }
+	if (Cols.Num() == 0 && Chims.Num() == 0) { return; }
 	for (int32 c = 0; c < MaxCols; ++c)
 	{
 		for (int32 k = 0; k < Puffs; ++k)
@@ -227,8 +260,8 @@ void AEyeRain::UpdateSmoke(float Dt, const FVector& Cam, float Alt)
 			const float Fade = FMath::Clamp((D - S * 70.f) / 1500.f, 0.f, 1.f);
 			// (Claude di Manu) cubo dritto e uguale sui tre lati: lo vuole M_TerraSmoke. Girato e schiacciato si vedeva a schegge nere
 			SmokeXf[I] = FTransform(FQuat::Identity, P, FVector(S) * (Fade > 0.f ? 1.f : 0.f));
-			const float Dark = FMath::Lerp(0.015f, 0.07f, A);
-			const float Data[4] = { Dark * 1.05f, Dark, Dark * 0.95f, 0.36f * FMath::Min(1.f, A * 10.f) * FMath::Pow(1.f - A, 0.8f) * Fade };
+			const float Dark = FMath::Lerp(0.16f, 0.32f, A);   // (sotto 0,15 il materiale non scende) nera nera sembrava ritagliata: salendo si schiarisce
+			const float Data[4] = { Dark * 1.05f, Dark, Dark * 0.95f, 0.55f * FMath::Min(1.f, A * 10.f) * FMath::Pow(1.f - A, 0.65f) * Fade };
 			SmokeISM->SetCustomData(I, MakeArrayView(Data, 4), false);
 		}
 	}

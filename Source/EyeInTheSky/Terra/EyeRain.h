@@ -28,10 +28,13 @@ public:
 	float GetFlash() const { return Flash; }
 	/** (Claude di Simo) quanto piove adesso (0..1). */
 	float GetRain() const { return Rain; }
+	/** Una ciminiera accesa: finche' la si richiama (almeno ogni 2 secondi) dalla bocca sale una colonna di fumo continua. Wide: la bocca, in cm. */
+	void Chimney(const FVector& Mouth, float Wide);
 
 private:
 	struct FDrop { FVector P = FVector::ZeroVector; float Floor = 0.f; float Wait = 0.f; float Splash = -1.f; float Len = 60.f; };
 	struct FColumn { FVector Base; float Seed; };
+	struct FChimney { FVector Mouth = FVector::ZeroVector; float Wide = 100.f, Until = -1.f, Born = 0.f; };
 
 	void UpdateRain(float Dt, const FVector& Cam, float Rate);
 	void UpdateSmoke(float Dt, const FVector& Cam, float Alt);
@@ -44,6 +47,7 @@ private:
 	TArray<FDrop> Drops;
 	TArray<FTransform> Xf;
 	TArray<FColumn> Cols;
+	TArray<FChimney> Chims;
 	TArray<FTransform> SmokeXf;
 	float Rain = 0.f, Flash = 0.f, FlashT = 10.f, NextFlash = 8.f, ColTimer = 0.f, EmberTimer = 0.f, Time = 0.f, Indoor = 0.f;
 	bool bRainHidden = true;
@@ -51,4 +55,6 @@ private:
 	static constexpr int32 MaxDrops = 1100;
 	static constexpr int32 MaxCols = 6;
 	static constexpr int32 Puffs = 24;
+	static constexpr int32 MaxChims = 10;
+	static constexpr int32 ChimPuffs = 16;
 };

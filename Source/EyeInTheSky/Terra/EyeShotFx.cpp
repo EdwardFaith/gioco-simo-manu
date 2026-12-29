@@ -1,4 +1,5 @@
 #include "Terra/EyeShotFx.h"
+#include "Terra/EyeBlastFeel.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeArsenal.h"
 
@@ -267,6 +268,7 @@ namespace EyeShotFx
 		const FVector D0 = To - MuzzleAt;
 		const float L0 = D0.Size();
 		if (L0 < 5.f) { return; }
+		EyeBlast::Whizz(FX, MuzzleAt, To, 32000.f, Kind == Rocket || Kind == Rail || Kind == Antimatter);   // (Claude di Manu) se ti sfiora, fischia
 		const bool bBeam = Kind == Laser || Kind == Rail || Kind == Antimatter;
 		const FVector From = bBeam ? MuzzleAt : MuzzleAt + D0 / L0 * FMath::Min(120.f, L0 * 0.4f);
 		const FVector D = To - From;

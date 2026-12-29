@@ -835,7 +835,8 @@ void AEyeTerraFX::Lance(const FVector& From, const FVector& To, const FLinearCol
 	if (Len < 1.f) { return; }
 	const FVector Dir = D / Len;
 	const FQuat Q = FRotationMatrix::MakeFromX(Dir).ToQuat();
-	auto WideAt = [&](const FVector& P) { return Width * FMath::Clamp(FVector::Dist(P, AshCenter) / 30000.f, 0.08f, 1.f); };
+	// (vicinissimo agli occhi si assottiglia: un raggio che cade a un metro riempiva mezzo schermo di bianco)
+	auto WideAt = [&](const FVector& P) { const float Far = FVector::Dist(P, AshCenter); return FMath::Min(Width * FMath::Clamp(Far / 30000.f, 0.08f, 1.f), FMath::Max(3.f, Far * 0.12f)); };
 	auto Indoors = [&](const FVector& P, float R) { return Shelter.IsValid() && FromRooms(P) < R; };   // (sparano da fuori: nelle stanze non passano)
 	// il filo: a pezzi, ognuno largo quanto basta per la sua distanza
 	const int32 Segs = FMath::Clamp(FMath::CeilToInt(Len / 2500.f), 3, 28);
@@ -890,7 +891,8 @@ void AEyeTerraFX::Shell(const FVector& From, const FVector& To, const FLinearCol
 	EyeBlast::Whizz(this, From, To, Speed, true);
 	const FVector Dir = D / Len;
 	const FQuat Q = FRotationMatrix::MakeFromX(Dir).ToQuat();
-	const float W = Width * FMath::Clamp(FVector::Dist(FMath::ClosestPointOnSegment(AshCenter, From, To), AshCenter) / 30000.f, 0.12f, 1.f);
+	const float Far = FVector::Dist(FMath::ClosestPointOnSegment(AshCenter, From, To), AshCenter);
+	const float W = FMath::Min(Width * FMath::Clamp(Far / 30000.f, 0.12f, 1.f), FMath::Max(6.f, Far * 0.2f));
 	for (int32 i = 0; i < 9; ++i)
 	{
 		const float Back = i == 0 ? 0.f : FMath::FRandRange(0.5f, 4.5f) * W;
