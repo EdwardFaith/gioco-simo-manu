@@ -164,7 +164,7 @@ namespace EyeConquest
 	bool FPoint::Contains(const FVector& At) const
 	{
 		const FVector D = At - BarracksFeet();
-		return FMath::Abs(D.X) < Half && FMath::Abs(D.Y) < Half && D.Z > -150.f && D.Z < 2600.f;
+		return FMath::Abs(D.X) < Half && FMath::Abs(D.Y) < Half && D.Z > -1300.f && D.Z < 2600.f;   // (Claude di Manu) anche nel cratere: le bombe scavano, e chi ci stava dentro non contava piu'
 	}
 
 	FVector FPoint::FlagTop() const

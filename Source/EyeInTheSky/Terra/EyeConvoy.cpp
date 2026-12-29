@@ -19,6 +19,7 @@
 #include "Core/EyeAssets.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
+#include "Algo/Reverse.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -143,7 +144,23 @@ void AEyeConvoyCart::Follow(float Dt)
 	if (W && W->IsAreaReady(At, 0))
 	{
 		const FVector F = FRotator(0.f, Heading, 0.f).Vector();
-		const float A = W->GroundNear(At + F * 130.f, 260.f), B = W->GroundNear(At - F * 130.f, 260.f), C = W->GroundNear(At, 260.f);
+		const float C = W->GroundNear(At, 260.f);
+		// un muro o una maceria davanti (o dietro) non e' una salita: il rimorchio lo sfonda, come fa il mezzo che lo tira
+		SmashT -= Dt;
+		auto Low = [&](float Dx)
+		{
+			const FVector P = At + F * Dx;
+			const float G = W->GroundNear(P, 260.f);
+			if (G < C + 170.f) { return FMath::Max(G, C - 170.f); }
+			if (bPulled && SmashT <= 0.f && HasAuthority())
+			{
+				SmashT = 0.12f;
+				for (float Lat = -HalfW; Lat <= HalfW + 1.f; Lat += HalfW) { W->Carve(FVector(P.X, P.Y, C + 130.f) + FVector(-F.Y, F.X, 0.0) * Lat, 125.f, false, 10); }
+				if (UEyeSfx* Sx = UEyeSfx::Get(this)) { Sx->Play(TEXT("block_break"), P, 0.8f, 0.7f, 4000.f); }
+			}
+			return C;
+		};
+		const float A = Low(130.f), B = Low(-130.f);
 		const float Want = FMath::Max((A + B) * 0.5f, C - 15.f) + (Side == 1 ? 14.f + 7.f * FMath::Sin(GetWorld()->GetTimeSeconds() * 1.7f + GetUniqueID() % 7) : 0.f);
 		At.Z = bPlaced ? FMath::Clamp(FMath::FInterpTo(At.Z, Want, Dt, 9.f), Want - 60.f, Want + 60.f) : Want;   // un gradone non lo lascia per aria
 		Tilt = FMath::FInterpTo(Tilt, FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(A - B, 260.f)), -24.f, 24.f), Dt, 7.f);
@@ -343,8 +360,72 @@ namespace
 		}
 		return Best;
 	}
+	/** Da un punto all'altro girando attorno a gradini, muri e acqua (una griglia da 4 metri): dritto passava sopra balze di cinque metri e i rimorchi restavano a mezz'aria. */
+	void Wind(TArray<FVector>& Out, const FVector& A, const FVector& Z, AEyeVoxelWorld* W, const FGenerator& Gen)
+	{
+		constexpr double Cell = 400.0;
+		constexpr int32 Side = 22, MaxSteps = 9000;   // quanto si puo' allontanare dalla linea dritta, in caselle
+		auto CellOf = [](const FVector& P) { return FIntPoint(FMath::FloorToInt(P.X / Cell), FMath::FloorToInt(P.Y / Cell)); };
+		const FIntPoint From = CellOf(A), To = CellOf(Z);
+		if (From == To) { return; }
+		TMap<FIntPoint, float> High;
+		auto H = [&](const FIntPoint& C)
+		{
+			if (const float* K = High.Find(C)) { return *K; }
+			const FVector P((C.X + 0.5) * Cell, (C.Y + 0.5) * Cell, 0.0);
+			const float Raw = Gen.SampleNow(FMath::FloorToInt(P.X / VoxelSize), FMath::FloorToInt(P.Y / VoxelSize)).Height;
+			// dove il mondo c'e' gia' si guarda quello vero: palazzi, mura, buche
+			const float V = W && W->IsAreaReady(FVector(P.X, P.Y, Raw * VoxelSize), 0) ? (float)(W->GroundZ(FVector(P.X, P.Y, Raw * VoxelSize)) / VoxelSize) : Raw;
+			return High.Add(C, V);
+		};
+		struct FNode { FIntPoint C; float F; };
+		auto Less = [](const FNode& L, const FNode& R) { return L.F < R.F; };
+		TArray<FNode> Open;
+		TMap<FIntPoint, float> Cost;
+		TMap<FIntPoint, FIntPoint> Back;
+		TSet<FIntPoint> Shut;
+		const FVector2D Ln = FVector2D(To - From).GetSafeNormal();
+		const float Long = FVector2D(To - From).Size();
+		Open.HeapPush(FNode{ From, Long }, Less);
+		Cost.Add(From, 0.f);
+		int32 Steps = 0;
+		bool bGot = false;
+		while (Open.Num() > 0 && Steps++ < MaxSteps)
+		{
+			FNode N;
+			Open.HeapPop(N, Less, EAllowShrinking::No);
+			if (N.C == To) { bGot = true; break; }
+			if (Shut.Contains(N.C)) { continue; }
+			Shut.Add(N.C);
+			const float Hn = H(N.C), Cn = Cost[N.C];
+			for (int32 k = 0; k < 8; ++k)
+			{
+				static const FIntPoint Dv[8] = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 }, { 1, 1 }, { -1, 1 }, { -1, -1 }, { 1, -1 } };
+				const FIntPoint C = N.C + Dv[k];
+				if (Shut.Contains(C)) { continue; }
+				const FVector2D Rel(C - From);
+				const float Fw = FVector2D::DotProduct(Rel, Ln), Out2 = FMath::Abs(FVector2D::CrossProduct(Ln, Rel));
+				if (Fw < -8.f || Fw > Long + 8.f || Out2 > Side) { continue; }
+				const float Hc = H(C), Step = FMath::Abs(Hc - Hn) / (k < 4 ? 1.f : 1.41f);
+				float Pay = Step <= 2.f ? Step * 0.12f : (Step <= 4.f ? 0.5f + (Step - 2.f) * 1.6f : 25.f + Step * 3.f);
+				if (Hc <= WaterLevel + 1) { Pay += 30.f; }
+				for (int32 q = 0; q < 4; ++q) { if (FMath::Abs(H(C + Dv[q]) - Hc) > 5.f) { Pay += 1.6f; } }   // non sull'orlo
+				const float New = Cn + (k < 4 ? 1.f : 1.41f) * (1.f + Pay);
+				if (const float* Old = Cost.Find(C); Old && *Old <= New) { continue; }
+				Cost.Add(C, New);
+				Back.Add(C, N.C);
+				Open.HeapPush(FNode{ C, New + (float)FVector2D(To - C).Size() }, Less);
+			}
+		}
+		if (!bGot) { return; }   // niente strada: resta la linea dritta
+		TArray<FVector> Way;
+		for (FIntPoint C = To; C != From; C = Back[C]) { Way.Add(FVector((C.X + 0.5) * Cell, (C.Y + 0.5) * Cell, H(C) * VoxelSize)); }
+		Algo::Reverse(Way);
+		for (int32 r = 0; r < 2; ++r) { const TArray<FVector> Was = Way; for (int32 i = 1; i + 1 < Way.Num(); ++i) { Way[i] = (Was[i - 1] + Was[i] * 2.0 + Was[i + 1]) * 0.25; } }   // le curve morbide
+		for (int32 i = 1; i + 2 < Way.Num(); i += 2) { Out.Add(Way[i]); }
+	}
 	/** La strada: dallo scalo dei rifornimenti, lontano dal fronte, passa accanto al campo e segue il corridoio fino alla trincea. */
-	void Lay(FRun& R, const EyeFrontline::FGraph& G, int32 Side, const FGenerator& Gen)
+	void Lay(FRun& R, const EyeFrontline::FGraph& G, int32 Side, const FGenerator& Gen, AEyeVoxelWorld* W)
 	{
 		const FVector In = (G.Line[Side][0] - G.Camp[Side]).GetSafeNormal2D(), Lat = FVector(-In.Y, In.X, 0.f) * (Side & 1 ? -1.f : 1.f);
 		R.Pts.Reset(); R.Cum.Reset();
@@ -375,6 +456,9 @@ namespace
 			if (j < R.K) { R.Pts.Add(G.Line[Side][j] - D * 1500.f + L * 2900.f); R.Pts.Add(G.Line[Side][j] + D * 1500.f + L * 2900.f); }
 			else { const FVector E = G.Line[Side][j] - D * 2900.f + L * 700.f; if (FVector::DotProduct(E - R.Pts.Last(), D) > 800.0) { R.Pts.Add(E); } else { R.Pts.Add(R.Pts.Last() + D * 900.f); } }
 		}
+		const TArray<FVector> Key = R.Pts;
+		R.Pts.Reset();
+		for (int32 i = 0; i < Key.Num(); ++i) { if (i > 0) { Wind(R.Pts, Key[i - 1], Key[i], W, Gen); } R.Pts.Add(Key[i]); }
 		R.Cum.Add(0.f);
 		for (int32 i = 1; i < R.Pts.Num(); ++i) { R.Cum.Add(R.Cum.Last() + FVector::Dist2D(R.Pts[i], R.Pts[i - 1])); }
 		R.Len = R.Cum.Last();
@@ -479,7 +563,7 @@ void AEyeWar::ConvoyTick(FEyeNetConquest& S, const TArray<AEyeSurvivor*>& Who)
 			R.K = K;
 			R.Cargo = FMath::Clamp(S.Store[s], 8, 240);
 			S.Store[s] = 0;
-			Lay(R, *G, s, W->GetGen());
+			Lay(R, *G, s, W->GetGen(), W);
 			R.Head = FMath::Min(Off[2] + 300.f, R.Len);
 			for (int32 i = 0; i < 3; ++i) { R.At[i] = FMath::Max(0.f, R.Head - Off[i]); }
 			// chi lo aspetta: chi tiene la citta', o un'altra fazione che combatte qui
@@ -556,7 +640,7 @@ void AEyeWar::ConvoyTick(FEyeNetConquest& S, const TArray<AEyeSurvivor*>& Who)
 				Lead = FMath::Min(Lead, R.At[i] + Off[i]);
 				bThere &= R.At[i] > Last - 900.f;
 				V->ArmyPace = EyeConvoy::Pace * FMath::Clamp(1.f + (Slot - R.At[i]) / 1500.f, 0.05f, 2.f);
-				V->SetArmyGoal(PosAt(R, FMath::Min(R.At[i] + 1900.f, FMath::Max(Last, 0.f) + 850.f)));
+				V->SetArmyGoal(PosAt(R, FMath::Min(R.At[i] + 1500.f, FMath::Max(Last, 0.f) + 850.f)));
 				// fermo contro qualcosa: dopo un po' lo si rimette sulla strada
 				R.Still[i] = Slot - R.At[i] > 500.f && FMath::Abs(R.At[i] - R.Was[i]) < 90.f && !V->HasDriver() ? R.Still[i] + 1.f : 0.f;
 				R.Was[i] = R.At[i];
@@ -736,10 +820,17 @@ void EyeConvoy::Test(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 			float Gap = 1e9f;
 			for (int32 k = -1; k <= 1; ++k) { Gap = FMath::Min(Gap, FMath::Abs((float)P.Z - W->GroundNear(P + Fw * (float)k, 260.f))); }
 			if (Gap > 90.f && Gap > Worst) { UE_LOG(LogTemp, Display, TEXT("EyeConvoglioTest: rimorchio staccato di %.0f cm a %s, suolo %.0f %.0f %.0f"), Gap, *P.ToCompactString(), W->GroundNear(P - Fw, 260.f), W->GroundNear(P, 260.f), W->GroundNear(P + Fw, 260.f)); }
-			Worst = FMath::Max(Worst, Gap);
+			// un gradino si passa in un attimo: conta solo se ci resta (si vedrebbe appeso)
+			static TMap<const AEyeConvoyCart*, float> Hang;
+			float& Hg = Hang.FindOrAdd(C);
+			Hg = Gap > 90.f ? Hg + Dt : 0.f;
+			if (Hg > 0.3f && Hg - Dt <= 0.3f) { UE_LOG(LogTemp, Display, TEXT("EyeConvoglioTest: rimorchio appeso da un terzo di secondo (%.0f cm)"), Gap); }
+			if (Gap <= 90.f || Hg > 0.3f) { Worst = FMath::Max(Worst, Gap); }
 		}
 		return Q.Num();
 	};
+	// gli altri aspettano il loro turno: partendo da soli col magazzino mezzo vuoto falsavano i conti
+	if (B >= 1 && S.NextConvoy.IsValidIndex(2)) { for (int32 o = 0; o < 3; ++o) { if (o != F && (B == 1 || o != Foe)) { S.NextConvoy[o] = FMath::Max(S.NextConvoy[o], S.Clock + 30.f); } } }
 	const FRun& Mine = D.Run[F];
 	const FRun& Other = D.Run[Foe];
 	if (Tell > 8.f)

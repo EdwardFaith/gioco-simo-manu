@@ -53,7 +53,7 @@ private:
 	UPROPERTY(Replicated) uint8 Life = 100;
 	UPROPERTY(Replicated) bool bQuiet = false;   // finisce vuoto, senza scoppiare
 	UPROPERTY() TObjectPtr<UEyeBlockMesh> Body;
-	float HP = 1100.f, Heading = 0.f, Tilt = 0.f, LooseT = 0.f, ParkT = -1.f, DustT = 0.f;
+	float HP = 1100.f, Heading = 0.f, Tilt = 0.f, LooseT = 0.f, ParkT = -1.f, DustT = 0.f, SmashT = 0.f;
 	int32 LastBy = -1;
 	bool bBurst = false, bTried = false, bPlaced = false, bBitten = false;
 };

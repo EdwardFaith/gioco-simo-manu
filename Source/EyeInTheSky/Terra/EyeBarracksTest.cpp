@@ -8,10 +8,8 @@
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeSurvivor.h"
-#include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeWar.h"
-#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Net/EyeNet.h"
 #include "UnrealClient.h"
@@ -297,17 +295,27 @@ void AEyeWar::BaseTest(float Dt, AEyeSurvivor* Me)
 			for (int32 I : P.Solid) { const FIntVector C = P.Cell(I); if (C.Z > 0) { const uint8 V = W->GetVoxel(Si.ToWorld(C)); Left += V != 0 && V != 255 ? 1 : 0; } }
 			Say(Left < 40, FString::Printf(TEXT("sul rettangolo restano %d blocchi"), Left));
 			// si entra A PIEDI
-			Me->Teleport(Pt.BarracksDoor() + Out * 300.f + FVector(0.f, 0.f, 120.f));
+			FVector Go = Pt.BarracksDoor() + Out * 300.f;
+			for (int32 k = 0; k < 4; ++k)   // dal lato dove le bombe non hanno sfondato la strada
+			{
+				FVector C = Feet + Out.RotateAngleAxis(k * 90.f, FVector::UpVector) * (Pt.Half + 560.f);
+				C.Z = Feet.Z;
+				const float Gz = W->GroundNear(C, 150.f);
+				UE_LOG(LogTemp, Display, TEXT("EyeCasermaTest: lato %d, terra %.0f cm rispetto alla caserma"), k, Gz - Feet.Z);
+				if (FMath::Abs(Gz - Feet.Z) < 160.f) { Go = C; break; }
+			}
+			Me->Teleport(Go + FVector(0.f, 0.f, 120.f));
 			Next(4);
 		}
 		break;
 	case 4:
 		if (ST > 0.6f && !Pt.Contains(Me->GetActorLocation()) && ST < 12.f) { Look(Feet + FVector(0.f, 0.f, 100.f)); }
 		if (Past(0.8f)) { Key(EKeys::W, true); }
-		if (Past(4.f)) { Key(EKeys::W, false); Say(Pt.Contains(Me->GetActorLocation()), TEXT("entrato a piedi nel rettangolo")); }
+		if (ST > 1.5f && ST < 4.f && !Pt.Contains(Me->GetActorLocation())) { Key(EKeys::SpaceBar, FMath::Fmod(ST, 0.8f) < 0.3f); }   // il bordo del cratere si salta
+		if (Past(4.f)) { Key(EKeys::W, false); Key(EKeys::SpaceBar, false); Say(Pt.Contains(Me->GetActorLocation()), FString::Printf(TEXT("entrato a piedi nel rettangolo (a %.0f m dal centro, %.0f cm sotto)"), FVector::Dist2D(Me->GetActorLocation(), Feet) / 100.f, Feet.Z - Me->GetActorLocation().Z)); if (!Pt.Contains(Me->GetActorLocation())) { FVector In = Feet; In.Z = W->GroundZ(Feet) + 120.f; Me->Teleport(In); } }
 		if (Past(10.f)) { Shot(TEXT("6_conquisto")); }
 		// i difensori vivi dentro il rettangolo fermano la conquista (e' la regola): vanno tolti di mezzo
-		{ static float Next2 = 0.f; if (ST > 4.f && S.Owners[Pt0] != F && T > Next2) { Next2 = T + 1.5f; AEyeHorde::Blast(this, Feet + FVector(0.f, 0.f, 150.f), Pt.Half * 1.5f, 400.f, Me); for (TActorIterator<AEyeTerraEnemy> E(GetWorld()); E; ++E) { if (E->GetSoldierFaction() != F && FVector::Dist2D(E->GetActorLocation(), Feet) < Pt.Half * 1.5f) { E->Destroy(); } } } }   // anche i soldati veri, non solo la folla
+		{ static float Next2 = 0.f; if (ST > 4.f && S.Owners[Pt0] != F && T > Next2) { Next2 = T + 1.5f; AEyeHorde::Blast(this, Feet + FVector(0.f, 0.f, 150.f), Pt.Half * 1.5f, 400.f, Me); if (AEyeHorde* H = AEyeHorde::Get(this)) { H->ClearFoes(Feet, Pt.Half + 400.f, F); } } }   // e chi e' gia' un soldato vero, vicino al giocatore
 		if (S.Owners[Pt0] == F || ST > 60.f)
 		{
 			Say(S.Owners[Pt0] == F && S.Barracks[Pt0] == 0, FString::Printf(TEXT("conquistata in %.0f s, e resta rasa (%d)"), ST, S.Barracks[Pt0]));

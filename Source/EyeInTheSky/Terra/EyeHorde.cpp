@@ -2268,7 +2268,7 @@ void AEyeHorde::CountInRect(const FVector& Feet, float Half, int32 Out[4]) const
 	{
 		if (!U.bUsed || !U.bAlive || U.Kind == EyeHordeKind::Worker || U.Kind == EyeHordeKind::Tank) { continue; }   // un carro non tiene e non prende una caserma
 		const FVector D = U.Pos - Feet;
-		if (FMath::Abs(D.X) < Half && FMath::Abs(D.Y) < Half && D.Z > -200.f && D.Z < 2600.f) { ++Out[U.Side & 3]; }
+		if (FMath::Abs(D.X) < Half && FMath::Abs(D.Y) < Half && D.Z > -1300.f && D.Z < 2600.f) { ++Out[U.Side & 3]; }
 	}
 }
 

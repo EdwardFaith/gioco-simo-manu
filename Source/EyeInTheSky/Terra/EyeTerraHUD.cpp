@@ -2590,8 +2590,9 @@ void AEyeTerraHUD::DrawScanner(AEyeSurvivor* P)
 			DrawRect(CamC, X + DX, Y + DY, Lg, Th);
 			DrawRect(CamC, (c % 2) ? X - Th : X, (c / 2) ? Y - Lg : Y, Th, Lg);
 		}
-		if (FMath::Fmod(GetWorld()->GetTimeSeconds(), 1.2f) < 0.7f) { DrawRect(FLinearColor(1.f, 0.1f, 0.1f, 0.9f), M + 18.f * U, M + 66.f * U, 14.f * U, 14.f * U); }
-		Text(FString::Printf(TEXT("%s  -  V CAMBIA"), bWingCam ? TEXT("CAM NAVETTA") : Base->GetShipCamName()), M + 42.f * U, M + 58.f * U, CamC, 0.8f * U, false);
+		const bool bBusy = EyeTraining::Active();   // li' c'e' gia' il riquadro della missione
+		if (!bBusy && FMath::Fmod(GetWorld()->GetTimeSeconds(), 1.2f) < 0.7f) { DrawRect(FLinearColor(1.f, 0.1f, 0.1f, 0.9f), M + 18.f * U, M + 66.f * U, 14.f * U, 14.f * U); }
+		if (!bBusy) { Text(FString::Printf(TEXT("%s  -  V CAMBIA"), bWingCam ? TEXT("CAM NAVETTA") : Base->GetShipCamName()), M + 42.f * U, M + 58.f * U, CamC, 0.8f * U, false); }
 	}
 	const float R = 140.f * U;
 	const float CX = SW - R - 30.f * U, CY = SH * 0.40f;

@@ -200,6 +200,7 @@ void AEyeSkyWar::DriveTest(float Dt)
 	}
 	const FEyeNetBase* B = NetBase(Idx);
 	const FVector Ship = GetCapitalCenter(Idx);
+	{ static int32 Was = -1; if (B && B->State != Was) { Was = B->State; UE_LOG(LogTemp, Display, TEXT("EyeGuida: lo stato della casa base e' %d al passo %d, dopo %.0f s"), Was, Step, T); } }
 	switch (Step)
 	{
 	case 0: Me->Teleport(EyeFrontline::HelmSpot(this, *B) + FVector(0.f, 0.f, 100.f)); Go(); break;
@@ -212,7 +213,7 @@ void AEyeSkyWar::DriveTest(float Dt)
 		LeaveCommand();
 		Go();
 		break;
-	case 4: if (T > 4.f && B && (B->State == 1 || T > 40.f)) { Say(B->State == 1 && !Me->IsRiding() && FVector::Dist2D(Ship, A) < 500.f, TEXT("lasciata, torna dov'era")); Step = 8; Go(); } break;
+	case 4: if (T > 4.f && B && (B->State == 1 || T > 40.f)) { Say(B->State == 1 && !Me->IsRiding() && FVector::Dist2D(Ship, A) < 500.f, FString::Printf(TEXT("lasciata, torna dov'era (stato %d, a bordo %d, a %.0f m)"), (int32)B->State, Me->IsRiding() ? 1 : 0, FVector::Dist2D(Ship, A) / 100.0)); Step = 8; Go(); } break;
 	case 5: if (T > 16.f) { Say(B && B->State == 3 && FVector::Dist2D(Ship, A) > 8000.f && FVector::Dist(Ship, B->Fly) < 5000.f, FString::Printf(TEXT("chi ospita vede volare la casa base dell'altro: %.0f m"), FVector::Dist2D(Ship, A) / 100.0)); Go(); } break;
 	case 6: if (B && B->State == 1 && T > 3.f) { Say(FVector::Dist2D(Ship, A) < 500.f, TEXT("e la vede tornare a terra")); Step = 8; Go(); } break;
 	default: break;

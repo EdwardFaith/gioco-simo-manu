@@ -53,6 +53,7 @@
 #include "Components/AudioComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/DamageEvents.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -4317,6 +4318,39 @@ void AEyeSurvivor::UpdatePowerHand(float Dt)
 		PowerOrb->SetRelativeScale3D(FVector(S * (HandSwap > 0.45f ? 0.3f : 1.f)));
 		PowerOrb->SetRelativeRotation(FRotator(0.f, T * 260.f, T * 90.f));
 	}
+	// (Claude di Manu) in campagna il fuoco in mano e' una fiamma vera: lingue che salgono dal palmo (M_FiammaMano, Tools/build_fiamma_mano.py)
+	const bool bFlame = CurrentPower == EyeItems::P_Fire && EyeStory::Active() && PowerOrb && PowerHand && PowerHand->IsVisible() && ViewRoot && !ViewRoot->bHiddenInGame;
+	{
+		static TWeakObjectPtr<UStaticMeshComponent> Fire;   // (solo chi gioca qui ha le mani in vista)
+		static TWeakObjectPtr<UMaterialInstanceDynamic> FireMat;
+		if (bFlame && (!Fire.IsValid() || Fire->GetOwner() != this || Fire->GetAttachParent() != PowerOrb))
+		{
+			if (Fire.IsValid()) { Fire->DestroyComponent(); }
+			UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+			M->SetupAttachment(PowerOrb);
+			M->SetUsingAbsoluteLocation(true); M->SetUsingAbsoluteRotation(true); M->SetUsingAbsoluteScale(true);
+			M->SetStaticMesh(EyeAssets::Shape(TEXT("Cube")));
+			M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			M->SetCastShadow(false);
+			M->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+			M->RegisterComponent();
+			FireMat = M->CreateDynamicMaterialInstance(0, EyeAssets::Material(TEXT("M_FiammaMano")));
+			Fire = M;
+			UE_LOG(LogTemp, Display, TEXT("EyeFiamma: accesa, %s, %s, visibile %d, nascosta %d"), *GetNameSafe(M->GetMaterial(0)), *GetNameSafe(M->GetMaterial(0) ? M->GetMaterial(0)->GetMaterial() : nullptr), M->IsVisible(), M->bHiddenInGame);
+		}
+		if (Fire.IsValid() && Fire->IsVisible() != bFlame) { Fire->SetVisibility(bFlame); }
+		if (bFlame && FireMat.IsValid() && Camera)
+		{
+			PowerOrb->SetRelativeScale3D(PowerOrb->GetRelativeScale3D() * 0.3f);   // il cuore resta dentro
+			const float Hot = (bReady ? 1.f : 0.5f) * (HandSwap > 0.45f ? 0.3f : 1.f) * (0.94f + 0.06f * FMath::Sin(T * 13.f)) + C * 0.7f;
+			const FVector Half = FVector(3.7f, 3.7f, 6.4f) * Hot, At = PowerOrb->GetComponentLocation() + FVector(0.f, 0.f, Half.Z * 0.76f), Eye = Camera->GetComponentLocation() - At;
+			Fire->SetWorldLocationAndRotation(At, FQuat::Identity);
+			Fire->SetWorldScale3D(Half / 50.f);
+			FireMat->SetVectorParameterValue(TEXT("Occhio"), FLinearColor(Eye.X / Half.X, Eye.Y / Half.Y, Eye.Z / Half.Z, 0.f));
+			FireMat->SetVectorParameterValue(TEXT("Scala"), FLinearColor(Half.X, Half.Y, Half.Z, 0.f));
+			FireMat->SetScalarParameterValue(TEXT("Forza"), (bReady ? 3.f : 1.2f) + C * 5.f);
+		}
+	}
 	// LE PARTICELLE DEL POTERE sulla mano: ognuno il suo modo di vivere
 	{
 		auto Rn = [](float S) { return FMath::Frac(FMath::Sin(S * 12.9898f + 78.233f) * 43758.5453f); };
@@ -4340,7 +4374,7 @@ void AEyeSurvivor::UpdatePowerHand(float Dt)
 				const float L = FMath::Frac(T * 2.2f + Rn(Fk));
 				const FVector Base = k < 8 ? Tip : Orb + FVector(Rn(Fk + 3.f) * 2.f - 1.f, Rn(Fk + 5.f) * 2.f - 1.f, 0.f);
 				Pos = Base + FVector(L * 1.5f, FMath::Sin(T * 9.f + Fk) * 0.8f * L, 1.f + L * 9.f);
-				Sz = (1.f - L) * 1.4f + 0.2f;
+				Sz = ((1.f - L) * 1.4f + 0.2f) * (bFlame ? 0.28f : 1.f);   // con la fiamma vera restano solo le faville
 				MC = FMath::Lerp(FLinearColor(1.f, 0.85f, 0.3f), FLinearColor(1.f, 0.15f, 0.02f), L);
 				ME = 14.f * (1.f - L) + 2.f;
 				break;
