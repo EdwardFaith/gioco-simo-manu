@@ -33,7 +33,7 @@ namespace EyeHalls
 		Out.Reset();
 		const FTempleDim D(Size);
 		const bool bBig = Size == EyeBase::Palace;
-		const TArray<float> At = Size == EyeBase::SmallFort ? TArray<float>{ 115.f, 180.f, 245.f } : (bBig ? TArray<float>{ 75.f, 105.f, 135.f, 165.f, 195.f, 225.f, 255.f, 285.f } : TArray<float>{ 100.f, 140.f, 180.f, 220.f, 260.f });
+		const TArray<float> At = Size == EyeBase::SmallFort ? TArray<float>{ 115.f, 180.f, 245.f } : (bBig ? TArray<float>{ 66.f, 90.f, 114.f, 163.f, 197.f, 246.f, 270.f, 294.f } : TArray<float>{ 97.f, 166.f, 194.f, 263.f });   // mai davanti alle porte del ballatoio (45, 135, 225, 315)
 		for (float A : At)
 		{
 			const float T = FMath::DegreesToRadians(A), L = D.R - 4.6f;
@@ -58,8 +58,8 @@ namespace EyeHalls
 				K = FMath::FloorToInt(A / 30.f);
 				return A - K * 30.f - 15.f;
 			}
-			/** Le campate con la porta sul ballatoio: le due davanti, ai lati della scala. Dietro ci sono le statue: li' vetrate, non porte tappate. */
-			static bool Door(int32 K) { return K == 1 || K == 10; }
+			/** Le campate con la porta sul ballatoio: quelle verso i quattro angoli. Le statue stanno alla larga (TempleCradles). */
+			static bool Door(int32 K) { return K % 3 == 1; }
 			bool Well(int32 X, int32 Y) const { return X > D.Xt && X < D.Xt + 9 && Y >= -D.Sw && Y < D.Sw; }
 
 			void Ground()

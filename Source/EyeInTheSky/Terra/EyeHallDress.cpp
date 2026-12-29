@@ -37,7 +37,7 @@ namespace EyeHalls
 			for (int32 k = 0; k < 12; ++k)
 			{
 				const float Y = 15.f + 30.f * k;
-				const bool bDoor = k == 1 || k == 10;   // (come FTemple::Door)
+				const bool bDoor = k % 3 == 1;
 				T.Put(bDoor ? TEXT("VT_BaiaPorta") : TEXT("VT_Baia"), FVector(0.f, 0.f, F), Y, FVector(Kr * (bDoor && D.R < 10 ? 0.97f : 1.f), Kr * (bDoor && D.R < 10 ? 0.97f : 1.f), Kz));
 				T.Put(bDoor ? TEXT("VT_DentroPorta") : TEXT("VT_Dentro"), FVector(0.f, 0.f, F), Y, FVector((D.R - 1.5f) / 11.5f, (D.R - 1.5f) / 11.5f, D.High / 9.f));
 				T.Put(TEXT("VT_Cupola"), FVector(0.f, 0.f, F + (D.High + 1) * B), Y, FVector(Rd / 12.6f));

@@ -250,7 +250,7 @@ def montato(c, out):
     for sx in SY:
         for sy in SY: M("Colonna", E, (sx * 15 * B, sy * 15 * B, 0))
     for k in range(12):
-        R = Rz(15 + 30 * k); po = k in (1, 10); M("BaiaPorta" if po else "Baia", R, (0, 0, F)); M("DentroPorta" if po else "Dentro", R, (0, 0, F)); M("Cupola", R, (0, 0, F + ALTO + B)); M("CupolaDentro", R, (0, 0, F + ALTO + B)); M("Fascia", R, (0, 0, F))
+        R = Rz(15 + 30 * k); po = k % 3 == 1; M("BaiaPorta" if po else "Baia", R, (0, 0, F)); M("DentroPorta" if po else "Dentro", R, (0, 0, F)); M("Cupola", R, (0, 0, F + ALTO + B)); M("CupolaDentro", R, (0, 0, F + ALTO + B)); M("Fascia", R, (0, 0, F))
     M("Lanterna", E, (0, 0, F + ALTO + B + 13.28 * B * .56)); [M("Gradini", E, ((19 - 2 * i) * B, 0, 2 * i * B)) for i in range(8)]; [M("Spalla", E, (19 * B, s * 6.5 * B, 0)) for s in SY]
     for k in range(72):
         a = 5 * k + 2.5; x, y = abs(math.cos(math.radians(a))) * 14.8, abs(math.sin(math.radians(a))) * 14.8

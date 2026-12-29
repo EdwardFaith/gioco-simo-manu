@@ -248,7 +248,7 @@ namespace EyeHalls
 			{
 				const float Y = 4.4f * D.K + 1.6f;
 				for (int32 S : { -1, 1 }) { P.Lights.Add(FVector3f(D.Qx - 3.f, S * Y, 6.5f)); }
-				P.Lights.Add(FVector3f(D.H - 7.f, 0.f, 5.8f));
+				P.Lights.Add(FVector3f(D.H - 9.f, 0.f, 4.2f));   // (bassa: il soffitto bagnato, da vicino, brillava bianco)
 				P.Lights.Add(FVector3f(D.Qx + 8.f * D.K, 0.f, 5.8f));
 				if (D.Loft) { P.Lights.Add(FVector3f(D.X2 + 4.f, 0.f, D.Loft + 4.5f)); }
 			}
