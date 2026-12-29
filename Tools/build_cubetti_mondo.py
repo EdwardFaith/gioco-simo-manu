@@ -87,6 +87,16 @@ if (LI > 0.5 && LI < 1.5 && VERO > 0.5)
         float fv = max(E.r, max(E.g, E.b)); float onda = 0.72 + 0.28 * sin(T * 0.9 + dot(P, float3(0.004, 0.0033, 0.005)));
         return pow(E / max(fv, 1e-4), 1.6) * fv * (0.018 + 0.42 * vena * onda);
     }
+    // LA LUCE FREDDA DEGLI ANGELI (Crystal: cascate, lampade, vene): non un rettangolo bianco ma luce che scorre. Sui fianchi cade a fili, sopra s'increspa
+    if (pat == 14 && K < 0.5 && E.b > E.g * 1.05 && E.b > 0.2)
+    {
+        float3 cn = abs(Parameters.TangentToWorld[2]); bool su = cn.z > 0.6; float2 cu = su ? P.xy : float2(cn.x > cn.y ? P.y : P.x, P.z);
+        float ca = cu.x * (su ? 0.040 : 0.052), cb = su ? cu.y * 0.040 + T * 0.5 : cu.y * 0.011 + T * 2.4;
+        float cr = sin(ca + 1.3 * sin(cb * 0.7 + ca * 0.5)) + sin(ca * 2.3 + 1.7 + 1.1 * sin(cb * 1.3 - ca)) + 0.6 * sin(ca * 4.7 + cb * 2.0 + 0.8 * sin(cb * 0.9));
+        float lon = saturate(max(fwidth(cu.x), fwidth(cu.y) * 0.4) * 0.05), filo = lerp(pow(saturate(1.0 - abs(cr) * 0.62), 3.0), 0.26, lon), massa = lerp(saturate(0.5 + cr * 0.20), 0.5, lon);
+        float notte = 1.0 - saturate((AR.g / 0.93 - 0.030) / 0.070); float3 ct = pow(E / max(E.b, 1e-4), 1.8);
+        return (ct * (0.10 + 0.62 * massa) + lerp(ct, 1.0, 0.65) * filo * 1.15) * lerp(0.62, 1.25, notte);
+    }
     if (pat == 12 || pat == 14) { float fv = max(E.r, max(E.g, E.b)); return pow(E / max(fv, 1e-4), 1.5) * fv * lerp(0.05, 0.24, saturate(max(B.r, max(B.g, B.b)) * 1.5)); }   // coralli, funghi, meduse, cristalli: la luce viene da dentro la pelle, niente pannelli
     @STANZE@
     // LE LUCI NON SI SBIANCANO: un rosso molto forte sullo schermo diventava rosa pallido. La tinta si fa piena e la forza si ferma; la
@@ -356,12 +366,12 @@ c *= clamp(0.10 / max(forte, 0.001), 1.0, 2.2);
 float3 nl = normalize(float3(dot(NG, ax), dot(NG, ay), dot(NG, az))), vv = normalize(R), vl = float3(dot(vv, ax), dot(vv, ay), dot(vv, az));
 float3 sl = float3(dot(SOLE.xyz, ax), dot(SOLE.xyz, ay), dot(SOLE.xyz, az));
 float3 bb = pow(abs(nl), 8.0); bb /= (bb.x + bb.y + bb.z);
-if (pat == 8 && forte < 0.004)
+if (pat == 8 && forte < 0.062)
 {   // IL BRUCIATO (Scorched): era nero pece, un muro bombardato sembrava una scacchiera. Ora e' fuliggine a chiazze, cenere chiara dove il fuoco ha lavato
     float2 su = abs(nl.z) > 0.6 ? P.xy : (abs(nl.x) > abs(nl.y) ? P.yz : P.xz); float3 f1 = ddx(P), f2 = ddy(P);
     float2 sx = abs(nl.z) > 0.6 ? f1.xy : (abs(nl.x) > abs(nl.y) ? f1.yz : f1.xz), sy = abs(nl.z) > 0.6 ? f2.xy : (abs(nl.x) > abs(nl.y) ? f2.yz : f2.xz);
     float fu = TB.SampleGrad(TBSampler, float3(su / 410.0, 0), sx / 410.0, sy / 410.0).b * 0.55 + TB.SampleGrad(TBSampler, float3(su / 1370.0 + 0.3, 0), sx / 1370.0, sy / 1370.0).b * 0.45;
-    c = lerp(float3(0.034, 0.030, 0.027), float3(0.185, 0.168, 0.150), smoothstep(0.635, 0.705, fu));
+    c = lerp(float3(0.046, 0.041, 0.037), float3(0.270, 0.248, 0.222), smoothstep(0.585, 0.695, fu));
 }
 float dist = length(R), gr = clamp(CP / 25.0, 1.0, 3.0); bool piatto = max(bb.x, max(bb.y, bb.z)) > 0.97;
 float3 q1 = ddx(@PRECISO@), q2 = ddy(@PRECISO@), col = 0, nn = 0; float2 rm = 0; float lu = 0;

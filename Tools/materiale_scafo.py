@@ -59,7 +59,7 @@ struct FPelle
         }
         // le lastre di ferro nudo (+2) e quelle rifatte (+1) stanno a zone, dove l'hanno riparata: a caso sembrava una scacchiera
         float dove = smoothstep(0.45, 0.72, Dolce(c * float2(0.31, 0.37) + 3.0));
-        z = min(z, 0.999); z += (z > lerp(0.985, 0.62, dove) ? 2.0 : (frac(z * 7.3) > lerp(0.62, 0.90, dove) ? 1.0 : 0.0));
+        z = min(z, 0.999); z += (z > lerp(0.990, 0.80, dove) ? 2.0 : (frac(z * 7.3) > lerp(0.70, 0.92, dove) ? 1.0 : 0.0));
         return float4(h, fuga, z, w);
     }
 
@@ -158,7 +158,7 @@ if (st == 0)
     // vernice consumata sui bordi delle lastre, ruggine nelle fughe e sotto i bulloni
     float usura = o0 * smoothstep(0.62, 0.70, MACCHIA(u, 5.0, 5.0));
     col = lerp(col, float3(0.30, 0.28, 0.27), usura * 0.45);
-    float rug = saturate(cola * (0.25 + 0.75 * zona) * 0.75 + (1.0 - A.y) * 0.5 + smoothstep(0.04, 0.12, -m2) * zona * 0.7);
+    float rug = saturate(cola * (0.12 + 0.88 * zona) * 0.55 + (1.0 - A.y) * 0.5 + smoothstep(0.04, 0.12, -m2) * zona * 0.7);
     col = lerp(col, float3(0.105, 0.036, 0.013) * (0.7 + tin * 0.5), rug * 0.72);
     ro = clamp(0.42 + (rt - 0.5) * 0.4 + rug * 0.38, 0.22, 0.95); mt = lerp(0.55, 0.85, ferro) * (1.0 - rug * 0.85);
     float3 fuoco = lerp(float3(1.0, 0.34, 0.09), float3(1.0, 0.62, 0.30), frac(A.w * 9.7));

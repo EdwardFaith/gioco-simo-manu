@@ -5,6 +5,7 @@
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeClimate.h"
+#include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeSurvivor.h"
 #include "Space/EyeDeckPlan.h"
@@ -337,6 +338,13 @@ void AEyeTerraFX::UpdatePool(FPool& Pool, UInstancedStaticMeshComponent* ISM, fl
 		}
 		// a un palmo dagli occhi un pezzetto riempirebbe lo schermo: si rimpicciolisce (fumo e raggi no)
 		if (!(P.Flags & EyeFX::Haze) && P.Flags != Fade && Scale.X < 80.f) { Scale *= FMath::SmoothStep(20.f, 150.f, (float)FVector::Dist(P.Pos, AshCenter)); }
+		// un pezzo acceso (la testa di una cannonata, i lapilli attorno a una lancia) che ti passa accanto era un cubo bianco grande mezzo schermo:
+		// quello che brilla resta una scintilla, a qualunque distanza (i raggi, Flags == Fade, si regolano da soli in Beam e Lance)
+		if (ISM == GlowISM && P.Flags != Fade)
+		{
+			const float Thick = FMath::Max(Scale.Y, Scale.Z), Most = 0.6f + 0.026f * (float)FVector::Dist(P.Pos, AshCenter);
+			if (Thick > Most) { Scale *= Most / Thick; }
+		}
 		Pool.Xf[i] = FTransform(P.Rot, P.Pos, Scale / 100.f);
 	}
 	// alla scheda video vanno solo i pezzi cambiati (prima 7500 si rifacevano da capo a ogni fotogramma)
@@ -800,6 +808,17 @@ void AEyeTerraFX::Flash(const FVector& Pos, const FLinearColor& Color, float Int
 	const bool bShade = (AEyeLamps::AllShadows() ? Radius >= 350.f : (Radius >= 1500.f && Life >= 0.12f)) && FVector::DistSquared(Pos, AshCenter) < FMath::Square(6500.f);
 	if (L->CastShadows != bShade) { L->SetCastShadows(bShade); }
 	L->SetVolumetricScatteringIntensity(Intensity>80000.f ? 0.32f : 0.08f);
+	// (Claude di Manu) DUE SCALE. Meta' dei lampi del gioco (nucleo, caserme, cannoni, mostri: 4..60) erano scritti nella scala vecchia: con la
+	// luce "fisica" valevano zero e non si vedevano. E gli scoppi (85000..660000), a due metri da un muro, lo facevano diventare bianco. Tutti e
+	// due adesso hanno una luce larga e uguale (niente punto accecante): tanti lux al centro, che calano fino al bordo. Il sole ne fa 6.5
+	const bool bOld = Intensity < 200.f, bBig = Intensity > 60000.f && Radius > 500.f, bWide = (bOld || bBig) && AEyeTerraDirector::Get(this);
+	if (L->bUseInverseSquaredFalloff == bWide) { L->SetUseInverseSquaredFalloff(!bWide); }
+	if (bWide)
+	{
+		L->SetLightFalloffExponent(bBig ? 3.2f : 2.4f);
+		Intensity = bBig ? 9.f + 15.f * FMath::Min(1.f, Intensity / 660000.f) : FMath::Min(24.f, Intensity * 0.55f);
+		if (bBig) { L->SetVolumetricScatteringIntensity(0.6f); }
+	}
 	L->SetIntensity(Intensity);
 	L->SetVisibility(true);
 	LightLife[i] = Life;

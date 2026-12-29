@@ -721,13 +721,13 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	const float Sat = BaseSaturation * (1.f - Hurt * 0.75f);
 	PS.ColorSaturation = FVector4(Sat + Hurt * 0.2f, Sat, Sat, 1.f);
 	PS.VignetteIntensity = 0.16f+Hurt*0.52f;
-	// (Claude di Manu) uno scoppio addosso: per un attimo la vista si sdoppia e perde colore
+	// (Claude di Manu) uno scoppio addosso: per un attimo la vista si sdoppia e i bordi si chiudono
 	{
 		const float Shock = EyeBlast::Shock();
 		PS.SceneFringeIntensity = 3.2f*Shock;
 		PS.VignetteIntensity += 0.42f*Shock+0.30f*EyeBlast::Press();   // e i colpi che ti sfiorano: sotto tiro i bordi si chiudono
 		PS.MotionBlurAmount += 0.3f*Shock;
-		const float Pale = 1.f-0.45f*Shock;
+		const float Pale = 1.f-0.1f*Shock;   // poco: con meta' colore in meno il fuoco vicino diventava sabbia
 		PS.ColorSaturation.X *= Pale; PS.ColorSaturation.Y *= Pale; PS.ColorSaturation.Z *= Pale;
 	}
 	// sottoterra l'esposizione automatica si apre troppo e le piastrelle bruciano: la teniamo giu'

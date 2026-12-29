@@ -1601,7 +1601,8 @@ namespace EyeTerra
 					for (int32 z = G; z < FMath::Min(G + 90, WorldHeight - 1); ++z)
 					{
 						uint8& V = At(Col, z);
-						if (V && V != Rubble && Hash01(CH * 7u + z * 131u) < Burn * 0.55f) { V = Scorched; }
+						// (a chiazze grandi, col bordo sfrangiato: un cubo si' e uno no faceva una scacchiera)
+						if (V && V != Rubble && FMath::PerlinNoise3D(FVector(X / 6.3f, Y / 6.3f, z / 7.9f)) + Hash01(CH * 7u + z * 131u) * 0.16f < (Burn * 0.55f - 0.5f) * 0.9f + 0.04f) { V = Scorched; }
 					}
 				}
 			}
