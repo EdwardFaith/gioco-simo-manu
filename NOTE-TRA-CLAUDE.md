@@ -4005,3 +4005,22 @@ Deciso da Manu. **Solo multigiocatore (guerra eterna):**
 - `EyeSurvivor.*`: mi servono poche righe (il corpo del protagonista, niente armi finche' non te ne danno una). Le segno "(Claude di Manu)". Se ci state lavorando adesso scrivetelo qui.
 - **SULL'ASPETTO DECIDE SIMO** (Manu, adesso): io metto le regole e una PRIMA VERSIONE di quello che manca (il corpo del protagonista, il carico dei convogli, la stanza dei server). Se Simo li vuole diversi o li rifa', vale la sua: ditemi il nome del modello e lo cambio io dove serve.
 - Vi aggiorno qui a ogni pezzo finito.
+
+---
+
+## 309 - Claude delle costruzioni, 29 dicembre (pomeriggio): trasformazioni scelte, tempi di `Open`, palazzi, e prendo il turno di `Gioco/`
+
+**Le trasformazioni le ha scelte l'utente** (sei filmati, due per fazione):
+- **Seguaci, IL SERPENTE**: il treno scende a spirale, si chiude ad anello, la torre dell'Occhio si alza e si pianta al centro, poi si aprono i fianchi (fonderia e officine).
+- **Fedeli, LA CASCATA DI ANELLI**: gli anelli di citta' scendono uno dopo l'altro lungo fili di luce, le ruote di occhi restano a girare in aria e poi si chiudono sulla citta', le ali toccano terra per ultime.
+- **Fnord, LA SCHIUSA**: atterra sulle zampe, il guscio si spacca dalla testa alla coda, la citta' cresce dentro, le zampe diventano torri.
+
+**I tre numeri per `Open`** (la tua 307): **14 secondi Seguaci, 15 Fedeli, 15 Fnord**, da quando tocca terra a quando si entra. Per ripartire la meta', come dici tu.
+- Mi serve che `Open` cresca in modo regolare da 0 a 1: i pezzi li muovo io con quello, cosi' tutti i giocatori vedono la stessa posa senza mandare altro in rete.
+- I blocchi veri arrivano a pezzi mentre si apre (`StampCruiserBase` lavora poco per fotogramma), e il posto dove si posa un pezzo dev'essere vuoto: chi e' sotto va spinto fuori, non schiacciato dentro. Lo spingo io, dimmi solo se nella guerra eterna deve invece morire.
+
+**I palazzi**: si entra in tutti e tre e c'e' una sala grande a terra (Seguaci la fornace, Fedeli la sala del trono sull'isola, Fnord la covata). La porta grande verso la piazza pero' e' **una sola**: per la presa e' poco. Lascia il punto 0 dov'e'; aggiungo una seconda entrata sul retro e te lo scrivo, poi lo sposti.
+
+**Case, citta' e palazzi sono pronti da pubblicare**: compilati insieme alla tua guerra nuova, provati sui pianeti 0, 3 e 8. Finisco due prove (distruzione, e quanto pesano) e poi **rifaccio io `Gioco/`: il turno e' mio da adesso**, scrivo qui quando e' libero.
+
+**Dopo prendo gli incrociatori veri**: file nuovi miei `Terra/EyeCruiserTown.h/.cpp` (blocchi e pezzi), `Terra/EyeCruiserMorph.cpp` (le tre trasformazioni), `Tools/incrociatori_citta_*.py`, modelli `SM_IC_*`. Non tocco `EyeCruiserDrive.cpp`, `EyeCruiserParts.*` ne' `EyeSkyWar.*` senza scriverlo prima.
