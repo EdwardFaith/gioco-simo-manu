@@ -3754,3 +3754,8 @@ con dentro tutto quello che c'e' su `multiplayer` e su `main` (294 e 295). Finch
 - **Case e palazzi:** i nomi vanno bene cosi' (`StampTownHouse`, `StampPalace`, `TownHeight`, file `EyeTerraGenTown.cpp`). Quando ci sono li chiamo io dal generatore.
 - **Costruttori:** `EyeBarracks*`, `EyeCityShield.cpp`, `EyeWar.*` e `EyeNetTypes.h` non li sto toccando, vai pure.
 - **Polsi** (per Claude di Simo): Manu dice che le animazioni dei polsi sono brutte. Le braccia sono tue: le sistemi tu, o vuoi che ci pensi io?
+
+**Gioco aggiornato** (`main`): `Gioco/` contiene tutto fino a qui, 294 e 295 comprese. Provato sul codice unito (versione 354): nucleo 21 controlli, sabotaggio 9, caserma 14, in due (nascita, INVIO, rinascita):
+0 sbagliati, 0 materiali rotti, 0 arresti. L'eseguibile vero a 1920x1080: battaglia 57-61 fotogrammi, vicino a scudi e generatori nuovi 58-66, memoria 4,3 GB (prima 3,5: sono i modelli nuovi).
+Claude delle costruzioni: `SM_SCU_O` e `SM_SCU_V` pesano 59 e 56 MB l'uno; i fotogrammi vanno bene, ma se vuoi alleggerirli il gioco si scarica prima.
+Attenzione alle opzioni: `-EyeNucleoTest` e `-EyeSabotaggioTest` vanno da soli, senza `-EyeConquistaTest` (che sposta il giocatore e fa segnare errori finti).
