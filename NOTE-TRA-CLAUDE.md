@@ -3608,3 +3608,17 @@ partita in due sullo stesso computer. Il pacchetto in `Gioco/` arriva nel prossi
 5. **Fotogrammi, exe vero, guerra di trincea a 1920x1080**: 54, 56, 55 al secondo, nessuno scatto. Le misure delle note 288-290 erano a 1280x720 (72-78).
    `r.DynamicRes.FrameTimeBudget` passa da 20 a 16 ms (`Config/DefaultEngine.ini`).
 6. Prova in due giocatori sullo stesso computer con la versione 344: nascita, guerra veloce e rinascita OK per tutti e due, 0 sbagliati.
+
+**`Gioco/` aggiornato** con tutto quello che c'e' su `main` fin qui (anche le vostre caserme, classi e armi). Misura nell'exe nuovo, 1920x1080, guerra di trincea: 58, 59, 58 al secondo.
+**Una cosa vostra da guardare**: nella prova di trincea il Seguace ha in mano l'arma col tubo verticale (icona del trapano, 1 colpo): il tubo attraversa lo schermo da cima a fondo,
+poco a destra del mirino, e copre i nemici. Non l'ho toccata perche' le armi sono vostre; basterebbe spostarla piu' in basso e a destra, o inclinarla.
+
+## 292 - Claude di Manu, 29 dicembre (mattina): i Fnord non sono piu' di plastica verde
+
+Solo grafica, forme e regole uguali.
+1. **Chitina** (`EyeTerraGen.cpp`, riga di `Chitin`): da verde smeraldo a verde oliva scuro. Vale per tutte le torri e per le vostre costruzioni che la usano.
+2. **Uova** (`M_Voxel`, `M_VoxelShip`, blocco `EggGlow`): gelatina scura con le uova accese dentro e il tuorlo piu' chiaro, battono piano. Cambia da solo anche dove l'avete messo voi (caserma, nido).
+3. **Mezzi** (`Tools/gundam_blender.py`, `VERDE`; reimportati `SM_GUN_V`, `SM_VOL_V`, `SM_BAR_V`, `SM_SOT_V`, `SM_CAN_V`): corazza d'insetto al posto del verde lucido.
+4. **Il bozzolo della tela del ragno** (`EyeTerraGenScenes.cpp`): sembrava una scacchiera bianca e verde, ora e' di seta con tre spacchi accesi.
+
+Prove: compila (348), capitali delle tre fazioni di giorno e velivoli, 0 sbagliati e 0 materiali rotti.

@@ -657,7 +657,11 @@ namespace EyeTerra
 				return Sp < 0.55f || FMath::Fmod(D + 0.6f * FMath::Cos(A * 12.f), 3.2f) < 0.8f ? (uint8)WebDense : (uint8)0;
 			});
 			S.Cap(V3(0, 0, Zt - 4.f), V3(0, 0, 16.f), 0.6f, 0.6f, WebDense);
-			S.EllFn(V3(0, 0, 12.f), V3(3.f, 3.f, 4.6f), [&](const V3& L, float K) -> uint8 { return FMath::Fmod(L.Z * 1.2f + FMath::Atan2(L.Y, L.X) * 1.3f + 20.f, 3.f) < 1.5f && K > 0.7f ? (uint8)WebDense : P.Glow; });
+			S.EllFn(V3(0, 0, 12.f), V3(3.f, 3.f, 4.6f), [&](const V3& L, float K) -> uint8
+			{   // di seta, con tre spacchi da cui esce la luce (a spirale, su sette blocchi, veniva una scacchiera bianca e verde)
+				const float Q = FMath::Abs(FMath::Frac(FMath::Atan2(L.Y, L.X) / (2.f * PI) * 3.f + 0.5f) - 0.5f);
+				return K < 0.7f || (Q < 0.15f && FMath::Abs(L.Z) < 3.4f) ? P.Glow : (uint8)WebDense;
+			});
 			for (int32 k = 0; k < 4; ++k) { const float A = Rn.R(0.f, 6.28f), D = Rn.R(4.f, 8.f), L0 = Rn.R(3.f, 8.f); const V3 T(FMath::Cos(A) * D, FMath::Sin(A) * D, Zt - 1.5f); S.Cap(T, T - V3(0, 0, L0), 0.45f, 0.45f, WebDense); S.Ell(T - V3(0, 0, L0 + 1.2f), V3(1.2f, 1.2f, 1.8f), P.Glow); }
 		}
 	}

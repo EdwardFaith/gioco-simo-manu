@@ -101,7 +101,7 @@ namespace EyeTerra
 		/* BoneRib      */ { FLinearColor(0.55f, 0.48f, 0.34f), 0.f, 6, ESurface::Stone },
 		/* WebDense     */ { FLinearColor(0.6f, 0.68f, 0.56f), 0.f, 2, ESurface::Soft },
 		/* MarbleGold   */ { FLinearColor(0.72f, 0.62f, 0.38f), 0.f, 9, ESurface::Stone },
-		/* Chitin       */ { FLinearColor(0.04f, 0.16f, 0.05f), 0.f, 7, ESurface::Metal },
+		/* Chitin       */ { FLinearColor(0.080f, 0.122f, 0.052f), 0.f, 7, ESurface::Metal },
 		/* FleshRed     */ { FLinearColor(0.32f, 0.025f, 0.02f), 0.f, 4, ESurface::Flesh },
 		/* HiddenHull   */ { FLinearColor(0.2f, 0.2f, 0.21f), 0.f, 6, ESurface::Metal },
 		/* CarvedMarble */ { FLinearColor(0.70f, 0.68f, 0.63f), 0.f, 8, ESurface::Stone },

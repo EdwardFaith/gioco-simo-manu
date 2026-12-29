@@ -14,7 +14,7 @@ import bpy
 import numpy as np
 
 M = IB.M
-VERDE = Mat((0.09, 0.3, 0.08), 0.32, 0.3, edge=(0.3, 0.55, 0.18), var=0.3, groove=0.55)
+VERDE = Mat((0.085, 0.165, 0.062), 0.33, 0.0, edge=(0.36, 0.52, 0.2), var=0.42, groove=0.7)   # la chitina: scura, senza metallo (cosi' il gioco ci mette la pelle, non la lamiera), chiara sulle creste. Era un verde di plastica
 NERO = Mat((0.025, 0.025, 0.028), 0.5, 0.6, edge=(0.18, 0.18, 0.2), var=0.15)
 
 ST = {
