@@ -35,7 +35,7 @@ void AEyeWar::StrategyTest(float Dt, AEyeSurvivor* Me)
 	const int32 F = Me->GetFaction(), R = (F + 1) % 3;
 	T += Dt; ST += Dt;
 	if (!L || !NS || !W || !G || !Hd || F > 2 || T < 16.f || Step >= 99 || EyeNet::IsClient(this)) { return; }
-	Me->bGodMode = true;
+	Me->bGodMode = Step != 9;   // (al passo 9 deve poter morire)
 	FEyeNetConquest& S = NS->Conquest;
 	auto Say = [&](bool bOk, const FString& What) { (bOk ? Good : Bad) += 1; UE_LOG(LogTemp, Display, TEXT("EyeStrategia: %s %s"), bOk ? TEXT("OK") : TEXT("SBAGLIATO"), *What); };
 	auto Next = [&]() { ++Step; ST = 0.f; };
@@ -349,7 +349,7 @@ void AEyeWar::StrategyTest(float Dt, AEyeSurvivor* Me)
 		{
 			FString Err;
 			if (Sky->AskLand(F, &Err)) { Go(); }
-			else { UE_LOG(LogTemp, Display, TEXT("EyeStrategia: qui no (%s), provo piu' in la'"), *Err); Phase = 4; PT = -4.f; }
+			else { UE_LOG(LogTemp, Display, TEXT("EyeStrategia: qui no (%s), provo piu' in la'"), *Err); Phase = 4; PT = -6.f; }
 		}
 		else if (Phase == 6)
 		{

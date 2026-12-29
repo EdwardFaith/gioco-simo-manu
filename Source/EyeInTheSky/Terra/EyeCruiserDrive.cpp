@@ -36,7 +36,8 @@ namespace
 
 	int32 IdOf(const AEyeSurvivor* P) { const APlayerState* S = P ? P->GetPlayerState() : nullptr; return S ? S->GetPlayerId() : -2; }
 
-	float GBackT = 0.f, GFlakT = 0.f;
+	double GBackAt = -1.0;   // fino a quando un altro [F] la riporta dov'era (l'orologio del mondo)
+	float GFlakT = 0.f;
 }
 
 float EyeFrontline::LandingTime(const FEyeNetBase& B)
@@ -142,7 +143,6 @@ void AEyeSkyWar::DriveBases(float Dt)
 {
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
 	AEyeWar* War = AEyeWar::Get(this);
-	GBackT = FMath::Max(0.f, GBackT - Dt);
 	DriveTest(Dt);
 	for (int32 i = 0; i < Capitals.Num(); ++i)
 	{
@@ -243,7 +243,7 @@ void AEyeSkyWar::StartDrive(int32 i, AEyeSurvivor* P)
 	CmdFire = 1.5f;
 	bCmdTank = true;   // parte da terra: niente avviso del carro
 	CmdSendT = 0.f;
-	GBackT = 0.f;
+	GBackAt = -1.0;
 	P->SetRiding(true);
 	P->SetView(C.BaseYaw, -12.f);
 	P->ShowMessage(TEXT("GUIDI LA CASA BASE: W/S VELOCITA', A/D ROTTA, SPAZIO/CTRL QUOTA, MOUSE GUARDA, CLIC BORDATA, F SI POSA QUI"), 8.f, true);
@@ -280,7 +280,8 @@ bool AEyeSkyWar::AskLand(int32 i, FString* Out)
 	const FLayout* L = EyeConquest::Get(this);
 	const FEyeNetBase* B = NetBase(i);
 	if (!P || !L || !B || B->State != 3) { return false; }
-	if (GBackT > 0.f) { GBackT = 0.f; OrderBase(i, EyeGeneral::BaseBack, B->At); return true; }
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now < GBackAt) { GBackAt = -1.0; OrderBase(i, EyeGeneral::BaseBack, B->At); return true; }
 	const FVector Pos = C.Root->GetComponentLocation();
 	int32 City = -1;
 	FVector At;
@@ -292,7 +293,7 @@ bool AEyeSkyWar::AskLand(int32 i, FString* Out)
 		if (EyeFrontline::LandingSpot(this, C.Side, Pos + To * (C.Hull.Max.X + 4500.0), City, At, &Why)) { OrderBase(i, EyeGeneral::BaseLand, At); return true; }
 	}
 	if (Out) { *Out = Why; }
-	GBackT = 4.f;
+	GBackAt = Now + 4.0;
 	P->ShowMessage(Why + TEXT("  [F] TORNA DOV'ERA"), 4.f, true);
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("empty"), 0.5f, 0.8f); }
 	return false;
