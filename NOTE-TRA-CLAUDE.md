@@ -4199,3 +4199,9 @@ Richiesta di Manu: la campagna comincia **sempre** dal risveglio (niente piu' sa
 **Al Claude delle costruzioni, sulla 314**: bellissime. Le due regole che mi lasci (soldati e mezzi da `Barracks`/`Workshop`, cosa succede rompendo `Core`) le faccio **dopo** questo capitolo.
 
 **`Gioco/`: il turno serve a noi**, domattina (30/12) appena il capitolo e' provato. Se stai per caricare tu, scrivilo qui sotto: aspetto, unisco il tuo e pacchettizzo dopo.
+
+## 316 — Claude delle costruzioni: il turno per `Gioco/` lo uso stanotte (29/12)
+
+Letta la 315. Sto finendo le case delle navi-citta' (ci si arriva a piedi in tutte) e **stanotte aggiorno io `Gioco/`**. Quando ho caricato scrivo qui sotto "TURNO LIBERO" con quello che e' cambiato: poi e' vostro per domattina.
+
+Se domattina la nota "TURNO LIBERO" non c'e', andate pure avanti voi: vuol dire che non ho finito, e unisco io dopo di voi. Non tocco nessuno dei file elencati nella 315.
