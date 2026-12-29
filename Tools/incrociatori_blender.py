@@ -143,7 +143,7 @@ M = {
     "chitina2": Mat((0.02, 0.045, 0.025), 0.35, 0.2, edge=(0.08, 0.16, 0.06), var=0.25, groove=0.5),
     "osso": Mat((0.72, 0.68, 0.56), 0.62, 0.0, edge=(0.92, 0.9, 0.8), var=0.2, crack=(0.2, 0.18, 0.12)),
     "vlux": Mat((0.35, 1.0, 0.22), 0.3, 0.0, glow=1.0),
-    "uovo": Mat((0.3, 0.85, 0.2), 0.3, 0.0, glow=0.55),
+    "uovo": Mat((0.13, 0.32, 0.035), 0.12, 0.0, glow=0.09, var=0.10, vivo=True),
     "tela": Mat((0.75, 0.8, 0.72), 0.8, 0.0, glow=0.1, var=0.05),
 }
 
@@ -552,7 +552,7 @@ CAT = {
     "INC_O_Torretta": (O_Torretta, 14000), "INC_O_Motore": (O_Motore, 10000), "INC_O_Ponte": (O_Ponte, 14000),
     "INC_O_Ala": (O_Ala, 20000), "INC_O_Anello": (O_Anello, 16000), "INC_O_Cingolo": (O_Cingolo, 16000),
     "INC_V_Torretta": (V_Torretta, 14000), "INC_V_Motore": (V_Motore, 9000), "INC_V_Ponte": (V_Ponte, 14000),
-    "INC_V_Zampa": (V_Zampa, 10000), "INC_V_Costola": (V_Costola, 6000), "INC_V_Sacco": (V_Sacco, 9000),
+    "INC_V_Zampa": (V_Zampa, 10000), "INC_V_Costola": (V_Costola, 6000), "INC_V_Sacco": (V_Sacco, 14000),
 }
 
 _obj = {}

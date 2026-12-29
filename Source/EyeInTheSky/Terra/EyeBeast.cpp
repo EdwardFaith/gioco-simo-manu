@@ -204,7 +204,9 @@ void AEyeBeast::TickRocks(float Dt)
 			continue;
 		}
 		R.Last = At;
-		R.Mesh->SetWorldLocationAndRotation(At, FRotator(R.T * 210.f, R.T * 130.f, 0.f));
+		// (Claude di Manu) i massi rotolano; la bolla d'acido vola con la coda di gocce dietro
+		const bool bBlob = Like() == Queen || Like() == Manta;
+		R.Mesh->SetWorldLocationAndRotation(At, bBlob && D.Size() > 1.f ? FRotator(D.Rotation().Pitch, D.Rotation().Yaw, R.T * 160.f) : FRotator(R.T * 210.f, R.T * 130.f, 0.f));
 		if ((Like() == Salamander || Like() == Hound) && FMath::FRand() < Dt * 30.f) { if (AEyeTerraFX* FX = AEyeTerraFX::Get(this)) { FX->Sparks(At, FVector::UpVector, 3, FLinearColor(1.f, 0.4f, 0.08f), 500.f); } }
 	}
 }

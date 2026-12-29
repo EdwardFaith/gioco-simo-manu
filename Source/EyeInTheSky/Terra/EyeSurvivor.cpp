@@ -4450,6 +4450,8 @@ void AEyeSurvivor::RefreshViewModel()
 	}
 	if (MuzzleLight) { MuzzleLight->SetVisibility(bShow); }
 	if (PowerHand) { PowerHand->SetVisibility(bShow && bPowerHand, true); }   // la mano del potere al posto dell'arma
+	// (Claude di Manu) chi guida non aggiorna il corpo a corpo: le falci del Fnord restavano davanti alla faccia, anche vedendo il mezzo da fuori
+	if (Driving.IsValid()) { for (USceneComponent* E : Extra) { if (E) { E->SetVisibility(false, true); } } }
 	// tutto cio' che pende dalla camera (armi, mani, scarpone, braccio delle granate) si disegna in
 	// prima persona: campo visivo suo e profondita' schiacciata verso l'occhio, cosi' non entra mai nei muri
 	TArray<USceneComponent*> Kids;

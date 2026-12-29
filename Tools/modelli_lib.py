@@ -42,7 +42,8 @@ def rot(pitch=0.0, yaw=0.0, roll=0.0):
 
 class Mat:
     """Di cosa e' fatto: colore, ruvidezza, metallo, luce, quanto prende la tinta, colore dei bordi consumati, sporco."""
-    def __init__(self, col, rough=0.6, metal=0.0, glow=0.0, tint=0.0, edge=None, var=0.18, groove=0.35, crack=None):
+    def __init__(self, col, rough=0.6, metal=0.0, glow=0.0, tint=0.0, edge=None, var=0.18, groove=0.35, crack=None, vivo=False):
+        self.vivo = vivo   # un uovo: ball() lo fa di gelatina scura col tuorlo acceso e l'ombra di chi c'e' dentro
         self.col = V(*col); self.rough = rough; self.metal = metal; self.glow = glow; self.tint = tint
         self.edge = None if edge is None else V(*edge); self.var = var; self.groove = groove; self.crack = crack
 
@@ -215,6 +216,7 @@ def muscle(p, mat, a, b, ra, rb, ref=(1, 0, 0), fib=7, depth=0.10, bend=(0, 0, 0
 def ball(p, mat, c, r, R=None, seg=20, ring=12, disp=None, exp=2.0):
     """Un ellissoide (exp > 2: piu' squadrato). disp(dir) -> quanto gonfia."""
     c = V(*c); r = V(*np.broadcast_to(r, 3)); seg, ring = fitto(seg), fitto(ring)
+    if mat.vivo and max(r) > 11: seg, ring = max(seg, 26), max(ring, 18)
     vs, F = [V(0, 0, 1)], []
     for i in range(1, ring):
         el = PI * i / ring
@@ -230,6 +232,11 @@ def ball(p, mat, c, r, R=None, seg=20, ring=12, disp=None, exp=2.0):
         k = np.array([disp(u) for u in vs])
         sh = np.clip(1.0 + (k - 1.0) * mat.groove * 12.0, 0.25, 1.25)
         vs = vs * k[:, None]
+    if mat.vivo:
+        o = float(c @ V(0.37, 0.71, 0.53)); a = o * 2.399; t = vs @ unit(V(math.cos(a), math.sin(a), 0.35 + 0.3 * math.sin(o * 1.7)))
+        n = np.sin(vs[:, 0] * 5.1 + o) * np.sin(vs[:, 1] * 4.7 + o * 1.3) * np.sin(vs[:, 2] * 4.3 + 1.0)
+        s = np.where(t < 0, -t * 0.92, t) + 0.10 * n; y = np.clip((s - 0.38) / 0.55, 0, 1); y = y * y * (3 - 2 * y)
+        sh = (0.20 + 2.4 * y * np.where((s > 0.80) & (s < 0.91), 0.22, 1.0) + 0.35 * np.clip(n, 0, 1)) * (1.0 if sh is None else sh)
     vs = vs * r
     if R is not None:
         vs = vs @ np.asarray(R).T
@@ -240,7 +247,9 @@ def ball(p, mat, c, r, R=None, seg=20, ring=12, disp=None, exp=2.0):
         for j in range(seg):
             j2 = (j + 1) % seg
             F.append((1 + i * seg + j, 1 + (i + 1) * seg + j, 1 + (i + 1) * seg + j2, 1 + i * seg + j2))
-    return p.add(vs + c, F, mat, sh)
+    p.add(vs + c, F, mat, sh)
+    if mat.vivo: p.d[-1][:, 0] = mat.glow * np.clip(sh, 0.15, 2.2)   # la luce sta nel tuorlo, il bordo resta scuro
+    return p
 
 
 def grid_plate(p, mat, fn, nu, nv, thick, trim=None, trim_r=0.6, puff=0.0, shade=None, close=True):
