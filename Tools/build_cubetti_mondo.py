@@ -125,6 +125,15 @@ if (LI > 0.5 && LI < 1.5 && VERO > 0.5)
     float2 ce = abs(frac(G / giu) - 0.5) * 2.0; float bo = max(ce.x, ce.y);
     float vetro = lerp(1.12, 0.55, bo * bo) * (0.93 + 0.07 * cos(G.x / giu * 6.2832 * 12.0)), telaio = smoothstep(0.86, 0.90, bo);
     float pan = lerp(0.72, vetro * (1.0 - telaio * 0.97), vic);
+    float bianca = saturate(1.95 - (lamp - min(E.r, min(E.g, E.b))) / max(lamp, 1e-3) * 2.2) * step(0.5, lamp);
+    if (bianca > 0.0 && pat == 0)
+    {   // LE LAMPADE BIANCHE: una plafoniera. Telaio di ferro, vetro smerigliato appena tinto e dietro due tubi: prima era un quadrato bianco e basta
+        float buio = 1.0 - saturate((AR.g / 0.93 - 0.030) / 0.070); float2 fl = frac(G / giu);
+        float dt = (abs(fl.y - 0.5) - 0.20) / 0.055, tubo = exp(-dt * dt) * smoothstep(0.10, 0.17, fl.x) * (1.0 - smoothstep(0.83, 0.90, fl.x));
+        float3 ti = pow(E / max(lamp, 1e-3), 1.7), plaf = (ti * lerp(0.34, 0.20, bo * bo) + lerp(ti, 1.0, 0.7) * tubo * 1.5) * (1.0 - telaio * 0.985);
+        float3 lb = min(lamp, 1.0) * lerp(ti * 0.52, plaf, vic) * lerp(1.0, 2.1, buio);
+        return lerp(E * pan * 0.7, lb, bianca);
+    }
     return E * lerp(1.0, pan * 0.7, saturate(lamp * 3.0 - 0.3));
 }
 float3 v = B / max(max(B.r, max(B.g, B.b)), 1e-3);
