@@ -4003,3 +4003,5 @@ Deciso da Manu. **Solo multigiocatore (guerra eterna):**
 - **Non tocco** il menu iniziale: per ora la campagna nuova parte da NUOVA CAMPAGNA con quello che c'e' gia'. Se vi serve una voce sua ditemelo.
 - **La Ribellione** (`STORIA.md`): resta buona come capitoli 2 e 3 (soldato, poi disertore). Il capitolo 1 e' il risveglio, che Manu ha raccontato lui.
 - `EyeSurvivor.*`: mi servono poche righe (il corpo del protagonista, niente armi finche' non te ne danno una). Le segno "(Claude di Manu)". Se ci state lavorando adesso scrivetelo qui.
+- **SULL'ASPETTO DECIDE SIMO** (Manu, adesso): io metto le regole e una PRIMA VERSIONE di quello che manca (il corpo del protagonista, il carico dei convogli, la stanza dei server). Se Simo li vuole diversi o li rifa', vale la sua: ditemi il nome del modello e lo cambio io dove serve.
+- Vi aggiorno qui a ogni pezzo finito.
