@@ -238,7 +238,7 @@ namespace EyeTerra
 				}
 			}
 			// la flora: l'erba, le foglie e i tronchi di un altro mondo
-			static const uint8 Grasses[] = { Moss, RedGrass, Crystal, EggGlow, Coral, JellyGlow, PaleCap, Ice, Sand, FleshDark, AshGrass, Vein, FusedGlass };
+			static const uint8 Grasses[] = { Moss, RedGrass, Ice, Moss, Coral, AshGrass, PaleCap, Ice, Sand, FleshDark, AshGrass, Pebbles, FusedGlass };   // (Claude di Manu) niente prati interi di blocchi che fanno luce
 			static const uint8 Leaves[] = { LeafDark, FungusGlow, Crystal, Coral, JellyGlow, Coral, Iris, IrisGold, LeafGold, Vein, FungusGlow, PaleCap };
 			static const uint8 Woods[] = { Bark, Bone, Marble, FleshDark, PaleCap, DarkRock, Coral, RustMetal };
 			P.Grass = Grasses[R.RandRange(0, UE_ARRAY_COUNT(Grasses) - 1)];
@@ -293,7 +293,7 @@ namespace EyeTerra
 				Set(EPlanetLook::Bands, 0.55f, 1.5e8, 30.f, 4.f, 3.f, 4);
 				P.Name = TEXT("GRAN BANDA");
 				P.BiomeMask = Base | Bio(EBiome::Fungal) | Bio(EBiome::EyeForest);   // giungla luminosa sotto le nubi
-				P.Grass = JellyGlow; P.Leaf = FungusGlow; P.Wood = PaleCap; P.Fauna = 2; P.Hills = 0.6f;
+				P.Grass = Moss; P.Leaf = FungusGlow; P.Wood = PaleCap; P.Fauna = 2; P.Hills = 0.6f;   // (Claude di Manu) il suolo era TUTTO JellyGlow: un tappeto di neon. Adesso muschio, e brilla solo a chiazze
 				P.Color = FLinearColor(0.8f, 0.6f, 0.4f); P.Atmo = FLinearColor(1.f, 0.75f, 0.5f); P.bRing = false;
 				P.Desc = TEXT("GIGANTE A BANDE. SOTTO LE NUBI: PALUDI, FUNGHI E BESTIE GIGANTI");
 				break;
@@ -1341,13 +1341,16 @@ namespace EyeTerra
 		St.Line(Base + FVector(0, 0, -1), Mid, SR, PaleCap, true);
 		St.Line(Mid, Top, SR * 0.85f, PaleCap, true);
 		const float CR = Rn.R(6.f, 12.f), CH = Rn.R(2.5f, 4.5f);
-		const float Glow = Rn.R(0.04f, 0.12f);
+		// (Claude di Manu) le macchie sono chiazze tonde come nell'amanita, non piu' cubetti accesi a caso
+		FVector Spots[9];   // X Y dal centro, Z il raggio
+		const int32 NSpots = Rn.I(4, 9);
+		for (int32 k = 0; k < NSpots; ++k) { const float A = k * 2.4f + Rn.R(-0.5f, 0.5f), R = CR * FMath::Sqrt((k + 0.3f) / NSpots) * 0.86f; Spots[k] = FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, Rn.R(0.9f, 1.f + CR * 0.13f)); }
 		// Cappello: un ellissoide schiacciato, con macchie che brillano
 		St.Sphere(Top + FVector(0, 0, 1), CR, [&](const FVector& D, float)
 		{
 			const float E = (D.X * D.X + D.Y * D.Y) / (CR * CR) + (D.Z * D.Z) / (CH * CH);
 			if (E > 1.f || D.Z < -1.f) { return (uint8)0; }
-			if (E > 0.72f && D.Z > 0.f) { return (uint8)(Rn.F() < Glow ? FungusGlow : FungusCap); }
+			if (E > 0.72f && D.Z > 0.f) { for (int32 k = 0; k < NSpots; ++k) { if (FMath::Square(D.X - Spots[k].X) + FMath::Square(D.Y - Spots[k].Y) < Spots[k].Z * Spots[k].Z) { return (uint8)FungusGlow; } } return (uint8)FungusCap; }
 			return (uint8)(D.Z < 0.f ? PaleCap : FungusCap);
 		}, true);
 		// Bulbi luminosi che pendono sotto il cappello
@@ -1358,7 +1361,9 @@ namespace EyeTerra
 			const FVector P = Top + FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, -1.f);
 			const float Drop = Rn.R(2.f, 6.f);
 			St.Line(P, P - FVector(0, 0, Drop), 0.4f, PaleCap);
-			St.Sphere(P - FVector(0, 0, Drop + 1.f), Rn.R(0.8f, 1.5f), [](const FVector&, float) { return (uint8)FungusGlow; });
+			// (Claude di Manu) gocce tonde: con meno di due cubi di raggio erano piccole croci
+			const float Rb = Rn.R(1.6f, 2.4f);
+			St.Sphere(P - FVector(0, 0, Drop + 1.f), Rb, [Rb](const FVector& D, float) { return (uint8)(D.Z > Rb * 0.45f ? PaleCap : FungusGlow); });
 		}
 	}
 
@@ -1530,22 +1535,6 @@ namespace EyeTerra
 			return T;   // (Claude di Manu) niente cappello di ciottoli: faceva una macchia a quadretti sul masso
 		});
 	}
-
-	static void Kelp(FStamp& St, const FVector& Base, FRng& Rn)
-	{
-		// alghe che salgono fino a pelo d'acqua, ondeggiando
-		// (Claude di Manu) restano sotto: a pelo d'acqua le cime sembravano piastrelle verdi che galleggiano
-		const int32 Top = FMath::Min((int32)Base.Z + Rn.I(3, 12), WaterLevel - 4);
-		FVector P = Base;
-		for (int32 z = (int32)Base.Z; z < Top; ++z)
-		{
-			P.Z = z;
-			P.X += Rn.R(-0.5f, 0.5f);
-			P.Y += Rn.R(-0.5f, 0.5f);
-			St.Put(FMath::FloorToInt(P.X), FMath::FloorToInt(P.Y), z, Seaweed);
-		}
-	}
-
 
 	static void FrozenTree(FStamp& St, const FVector& Base, FRng& Rn)
 	{
@@ -1731,11 +1720,8 @@ namespace EyeTerra
 					}
 					Col[z * ChunkSize * ChunkSize] = T;
 				}
-				// Il fondo del mare tossico: melma che brilla qua e la'
-				if (H <= WaterLevel && Hash01(Hash(X0 + lx, Y0 + ly, Seed ^ 77u)) < 0.04f)
-				{
-					Col[(H - 1) * ChunkSize * ChunkSize] = ToxicGoo;
-				}
+				// (Claude di Manu) qui il 4% dei blocchi del fondale era melma accesa messa a caso: sembravano coriandoli. Adesso il fondo
+				// brilla con gli anemoni e i coralli veri di Terra/EyeTerraGrass.cpp
 			}
 		}
 
@@ -2066,7 +2052,8 @@ namespace EyeTerra
 					else if (R < 0.12f) { Boulder(St, Base, Rn, S.Height > 150 ? AshSnow : Rock); }
 					break;
 				case EBiome::Sea:
-					if (R < 0.06f) { for (int32 k = Rn.I(2, 5); k > 0; --k) { Kelp(St, Base + FVector(Rn.R(-2.f, 2.f), Rn.R(-2.f, 2.f), 0.f), Rn); } }   // (Claude di Manu) a ciuffi
+					// (Claude di Manu) le alghe a cubi in fila non ci sono piu': i nastri veri che ondeggiano li pianta Terra/EyeTerraGrass.cpp
+					if (R < 0.05f && S.Height < WaterLevel - 9) { CoralSpire(St, Base, Rn); }
 					else if (R < 0.26f) { Boulder(St, Base, Rn, DarkRock); }
 					break;
 				case EBiome::Industrial:
@@ -2101,7 +2088,7 @@ namespace EyeTerra
 			for (int32 i = 0; i < 256; ++i) { Map[i] = (uint8)i; }
 			auto Swap = [&Map](uint8 From, uint8 To) { if (To) { Map[From] = To; Map[From | BloodFlag] = To | BloodFlag; } };
 			for (uint8 G : { (uint8)AshGrass, (uint8)RedGrass, (uint8)Moss }) { Swap(G, PFlora.Grass); }
-			for (uint8 L : { (uint8)LeafDark, (uint8)FungusCap }) { Swap(L, PFlora.Leaf); }
+			Swap(FungusCap, PFlora.Leaf);   // (Claude di Manu) le foglie restano foglie vere: il colore del pianeta glielo da' EyeThinShapes.inl (prima diventavano cubi di luce)
 			Swap(Bark, PFlora.Wood == DarkRock ? (uint8)CarvedStone : Carved(PFlora.Wood));
 			for (int32 i = 0; i < ColumnVolume; ++i) { Out[i] = Map[Out[i]]; }
 		}

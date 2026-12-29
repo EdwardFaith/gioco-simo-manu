@@ -160,6 +160,13 @@ struct FThinShapes
 		for (const FIntVector& C : Cells) { P[PIdx(C.X, C.Y, C.Z)] = 0; }
 		for (const FIntVector& C : Border) { P[PIdx(C.X, C.Y, C.Z)] = 0; }
 		const int32 Sides = bFine ? 8 : 5;
+		// le foglie degli altri pianeti: la stessa foglia vera, col colore della flora di quel pianeta (Terra e Selva restano verdi)
+		FLinearColor LeafTint(0.f, 0.f, 0.f, -1.f);
+		if (const int32 Pl = PlanetAt(Key.X * ChunkSize + ChunkSize / 2); Pl != 0)
+		{
+			const uint8 PL = Planet(Pl).Leaf;
+			if (PL != 0 && PL != LeafDark) { const FLinearColor A = BlockColor(PL); LeafTint = A * (0.17f / FMath::Max3(A.R, A.G, FMath::Max(A.B, 0.05f))); LeafTint.A = 0.f; }
+		}
 		TArray<FIntVector, TInlineAllocator<12>> L, L2;
 		auto Before = [](const FIntVector& A, const FIntVector& B) { return A.Z != B.Z ? A.Z < B.Z : (A.Y != B.Y ? A.Y < B.Y : A.X < B.X); };
 		for (const FIntVector& C : Cells)
@@ -167,7 +174,7 @@ struct FThinShapes
 			const uint8 Me = T(C), Kd = KindOf(Me);
 			FLinearColor Col = BlockColor(Me); Col.A = Block(Me).Emissive;
 			const float Pat = (float)BlockPattern(Me);
-			if (Kd == Leaf) { Leaves(C, Col); continue; }
+			if (Kd == Leaf) { Leaves(C, (LeafTint.A >= 0.f && (Me & 0x7F) == LeafDark) ? LeafTint : Col); continue; }
 			if (Kd == Handrail) { Railing(C, Col); continue; }
 			if (Kd == Canvas) { Fabric(C, Col); continue; }
 			if (Kd == Bulb) { Lantern(C, Col); continue; }

@@ -71,7 +71,7 @@ float forte = max(C.r, max(C.g, C.b));
 if (LI > 0.5 && LI < 1.5 && VERO > 0.5)
 {   // quello che fa luce e' vetro SCURO: di giorno si vede la luce che esce, non una vernice rosa o beige (le cose vive e i cristalli restano come sono)
     int pt = (int)round(PAT); float ac = saturate(max(E.r, max(E.g, E.b)) * 2.0);
-    return C * min(1.0, 0.70 / max(forte, 0.001)) * R.w * lerp(1.0, pt == 12 && E.g > 3.0 * max(E.r, E.b) ? 0.16 : (pt == 12 || pt == 14 ? 1.0 : (pt == 9 ? 0.12 : 0.10)), pt == 12 ? saturate(ac * 8.0) : ac);   // le uova: gelatina scura, la luce viene da dentro
+    return C * min(1.0, 0.70 / max(forte, 0.001)) * R.w * lerp(1.0, pt == 12 && E.g > 3.0 * max(E.r, E.b) ? 0.16 : (pt == 12 ? 0.42 : (pt == 14 ? 1.0 : (pt == 9 ? 0.12 : 0.10))), pt == 12 ? saturate(ac * 8.0) : ac);   // le uova: gelatina scura, la luce viene da dentro
 }
 float tono = LI > 1.5 ? 1.0 : (LI > 0.5 ? 0.985 + 0.03 * Q.z : 0.86 + 0.28 * Q.z), fondo = LI > 1.5 ? 1.04 : (LI > 0.5 ? 0.97 : 0.50);
 C *= clamp(0.12 / max(forte, 0.001), 1.0, 2.4);   // un colore scurissimo si legge nero: si alza, la tinta resta
@@ -91,9 +91,10 @@ if (LI > 0.5 && LI < 1.5 && VERO > 0.5)
     }
     if (pat == 12 && K < 0.5)
     {   // LA PELLE CHE BRILLA (il suolo di Gran Banda, funghi, meduse): non tutta uguale e piatta, ma vene e pori accesi su una pelle scura, e la luce ci scorre dentro
-        float3 vp = P / 92.0; vp += 0.62 * sin(vp.yzx * 1.7 + 1.3) + 0.33 * sin(vp.zxy * 3.1 + 0.7); float vr = abs(sin(vp.x) + sin(vp.y) + sin(vp.z)), vf = saturate(fwidth(vr) * 1.2), vena = lerp(1.0 - smoothstep(0.05, 0.34, vr), 0.22, vf); float3 vq = P / 21.0 + 2.0 * sin(P.zxy / 47.0); vena = max(vena, (1.0 - vf) * smoothstep(2.25, 2.75, sin(vq.x) + sin(vq.y) + sin(vq.z)) * 0.8);
+        float3 vp = P / 92.0; vp += 0.62 * sin(vp.yzx * 1.7 + 1.3) + 0.33 * sin(vp.zxy * 3.1 + 0.7); float vr = abs(sin(vp.x) + sin(vp.y) + sin(vp.z)), vf = saturate(fwidth(vr) * 1.2), vena = lerp(1.0 - smoothstep(0.02, 0.22, vr), 0.14, vf); float3 vq = P / 21.0 + 2.0 * sin(P.zxy / 47.0); vena = max(vena, (1.0 - vf) * smoothstep(2.25, 2.75, sin(vq.x) + sin(vq.y) + sin(vq.z)) * 0.8);
         float fv = max(E.r, max(E.g, E.b)); float onda = 0.72 + 0.28 * sin(T * 0.9 + dot(P, float3(0.004, 0.0033, 0.005)));
-        return pow(E / max(fv, 1e-4), 1.6) * fv * (0.018 + 0.42 * vena * onda);
+        float bv = 1.0 - saturate((AR.g / 0.93 - 0.030) / 0.070);   // di giorno le vene si vedono appena, col buio si accendono
+        return pow(E / max(fv, 1e-4), 1.6) * fv * (0.012 + 0.46 * vena * onda) * lerp(0.38, 1.05, bv);
     }
     // LA LUCE FREDDA DEGLI ANGELI (Crystal: cascate, lampade, vene): non un rettangolo bianco ma luce che scorre. Sui fianchi cade a fili, sopra s'increspa
     if (pat == 14 && K < 0.5 && E.b > E.g * 1.05 && E.b > 0.2)
@@ -468,7 +469,7 @@ for (int i = 0; i < 3; ++i)
 }
 if (K < 0.5 && pat == 12 && max(col.r, max(col.g, col.b)) > 0.18 && min(col.r, min(col.g, col.b)) < 0.55 * max(col.r, max(col.g, col.b)))
 {   // la pelle che brilla: scura fra una vena e l'altra (le vene le accende ACCESO)
-    float3 vp = P / 92.0; vp += 0.62 * sin(vp.yzx * 1.7 + 1.3) + 0.33 * sin(vp.zxy * 3.1 + 0.7); float vr = abs(sin(vp.x) + sin(vp.y) + sin(vp.z)), vf = saturate(fwidth(vr) * 1.2), vena = lerp(1.0 - smoothstep(0.05, 0.34, vr), 0.22, vf); float3 vq = P / 21.0 + 2.0 * sin(P.zxy / 47.0); vena = max(vena, (1.0 - vf) * smoothstep(2.25, 2.75, sin(vq.x) + sin(vq.y) + sin(vq.z)) * 0.8);
+    float3 vp = P / 92.0; vp += 0.62 * sin(vp.yzx * 1.7 + 1.3) + 0.33 * sin(vp.zxy * 3.1 + 0.7); float vr = abs(sin(vp.x) + sin(vp.y) + sin(vp.z)), vf = saturate(fwidth(vr) * 1.2), vena = lerp(1.0 - smoothstep(0.02, 0.22, vr), 0.14, vf); float3 vq = P / 21.0 + 2.0 * sin(P.zxy / 47.0); vena = max(vena, (1.0 - vf) * smoothstep(2.25, 2.75, sin(vq.x) + sin(vq.y) + sin(vq.z)) * 0.8);
     col *= lerp(0.26, 0.85, vena); rm.x = lerp(0.34, 0.6, vena);
 }
 // I SEGNI DEL TEMPO (MPC_Planet "Patina": il colore e quanta ce n'e', Terra/EyeTerraDirector.cpp): sui muri colature larghe una spanna che scendono

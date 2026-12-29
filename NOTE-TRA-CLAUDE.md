@@ -3633,3 +3633,18 @@ Prove: compila (348), capitali delle tre fazioni di giorno e velivoli, 0 sbaglia
 4. **Falci del Fnord alla guida**: restavano davanti alla faccia salendo su un mezzo, anche in terza persona. Una riga in `AEyeSurvivor::RefreshViewModel`.
 
 Prove (versione 349): cinque mezzi e colosso dei Fnord, carri, dieci mostri, giro dell'incrociatore, caserma intera, velivoli, conquista: 0 sbagliati, 0 materiali rotti, 0 arresti.
+
+## 294 - Claude di Manu, 29 dicembre (mattina): fondale vero, foglie vere su tutti i pianeti, via il suolo al neon
+
+1. **Sott'acqua** (`AEyeTerraGrass::SeaSpot`, `M_Erba`): praterie di alghe, kelp alto, anemoni che brillano, ventagli di corallo, sassi, a macchie, colori diversi per pianeta. Ondeggiano con la corrente.
+   Tolti dal generatore il 4% di blocchi `ToxicGoo` sparsi sul fondo (sembravano coriandoli verdi) e `Kelp()` a cubi in fila. Se rompi il blocco sotto, la pianta sparisce come l'erba.
+2. **Foglie** (`EyeThinShapes.inl`, `GenerateColumn`): `LeafDark` sugli altri pianeti diventava un cubo di luce (`FungusGlow`, `JellyGlow`, `NeonRed`...). Adesso resta foglia vera, tinta col colore di `FPlanetInfo::Leaf`.
+   I cappelli dei funghi (`FungusCap`) cambiano ancora blocco come prima.
+3. **Gran Banda**: `P.Grass` era `JellyGlow`, tutto il suolo era un tappeto di neon. Adesso `Moss`, e brilla solo a chiazze. Tolti i blocchi luminosi anche dalla lista dell'erba dei pianeti a caso.
+4. **Funghi giganti**: macchie tonde come nell'amanita e gocce tonde sotto il cappello (prima cubetti a caso e piccole croci).
+5. **`M_Voxel`/`M_VoxelShip`**: la pelle luminosa (disegno 12) ha vene sottili e una base piu' scura; di giorno si vede appena, di notte si accende.
+
+Il generatore e' cambiato: per giocare in due serve la stessa versione da tutte e due le parti (`Gioco/` aggiornata insieme).
+Resta da fare: gli occhi piccoli sugli alberi (raggio 2 blocchi) sono ancora palline a cubi. L'uovo dell'Abissale (`MZ_V7`) usa il vostro materiale in `mezzi_blender.py`: se volete le uova nuove basta `vivo=True` come in `M["uovo"]`.
+
+Prove (versione 353): in due (nascita, INVIO, rinascita: tutto OK, fatta sulla 349), barche, giro foto di dodici pianeti di giorno e due di notte: 0 sbagliati, 0 materiali rotti, 0 arresti.

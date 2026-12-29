@@ -2,7 +2,7 @@
 //
 // Ciuffi d'erba (verdi sul muschio, rossi sull'erba rossa, cenere-oliva sull'erba grigia),
 // margherite e fiorellini, sassi sulle rocce e sulla sabbia. (Claude di Manu) Fili d'erba veri
-// che il vento piega, petali e sassi (EyeAssets::Ground, M_Erba: colore per istanza), a celle di 5 m entro ~35 m:
+// che il vento (e sott'acqua la corrente) piega, petali e sassi (EyeAssets::Ground, M_Erba: colore per istanza), a celle di 5 m entro ~35 m:
 // le celle nuove si riempiono poche per fotogramma, quelle lontane si svuotano.
 // Ogni ciuffo ricorda il blocco su cui sta: se il blocco salta (esplosione, piccone) o ci
 // costruisci sopra, sparisce.
@@ -37,6 +37,7 @@ private:
 	};
 	void Init();
 	bool BuildCell(const FIntPoint& C, float FromZ);
+	void SeaSpot(FCell& Cell, const FVector& Base, uint8 T, FRandomStream& Rn);   // sott'acqua: alghe, anemoni, coralli
 	void FreeCell(FCell& Cell);
 	int32 Alloc(int32 Kind, const FTransform& Xf, const FLinearColor& Color, float Glow);   // 0 ciuffo, 1 foglia, 2 sasso; il numero reso tiene il tipo negli ultimi bit
 	void Hide(int32 Slot);

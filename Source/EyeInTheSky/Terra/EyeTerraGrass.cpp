@@ -81,6 +81,72 @@ void AEyeTerraGrass::FreeCell(FCell& Cell)
 	bDirty = true;
 }
 
+// IL FONDALE: praterie di posidonia, nastri di kelp che salgono verso la luce, anemoni che brillano, ventagli di corallo, sassi.
+// A macchie larghe (rumore in coordinate mondo): una prateria, una radura di sabbia, un bosco di kelp.
+void AEyeTerraGrass::SeaSpot(FCell& Cell, const FVector& Base, uint8 T, FRandomStream& Rn)
+{
+	switch (T) { case Sand: case Pebbles: case DarkRock: case Rock: case Ash: case Dirt: case Coral: case Moss: case Rubble: break; default: return; }
+	const int32 Planet = PlanetAtWorld(Base.X);
+	if (Planet == 6) { return; }   // Brace: li' sotto c'e' la lava
+	const float Deep = WaterLevel * VoxelSize - Base.Z;   // quanta acqua c'e' sopra
+	if (Deep < 60.f) { return; }
+	auto Add = [&](int32 Kind, const FTransform& Xf, const FLinearColor& Col, float Glow)
+	{
+		const int32 I = Alloc(Kind, Xf, Col, Glow);
+		if (I != INDEX_NONE) { Cell.Slots.Add(I); }
+	};
+	auto Tint = [&Rn](const FLinearColor& B) { const float K = Rn.FRandRange(0.7f, 1.35f); return FLinearColor(B.R * K, B.G * K * Rn.FRandRange(0.92f, 1.08f), B.B * K, 1.f); };
+	// i colori della vita sott'acqua, un paio per pianeta
+	static const FLinearColor Lights[4] = { FLinearColor(0.1f, 0.75f, 0.62f), FLinearColor(0.62f, 0.2f, 0.75f), FLinearColor(0.95f, 0.36f, 0.14f), FLinearColor(0.2f, 0.45f, 0.95f) };
+	const FLinearColor Leaf = (Planet % 3 == 0) ? FLinearColor(0.045f, 0.13f, 0.055f) : (Planet % 3 == 1) ? FLinearColor(0.10f, 0.095f, 0.035f) : FLinearColor(0.03f, 0.10f, 0.09f);
+	const float Meadow = FMath::PerlinNoise2D(FVector2D(Base.X, Base.Y) * 0.0011) + 0.1f, Forest = FMath::PerlinNoise2D(FVector2D(Base.X + 9100.f, Base.Y - 4300.f) * 0.0008);
+	const float R = Rn.FRand();
+	if (Forest > 0.12f && Deep > 260.f && R < 0.13f)
+	{
+		// il kelp: sette nastri lunghi e stretti dalla stessa radice, piegati dalla corrente, mai fuori dall'acqua
+		const float H = FMath::Min(Deep - 60.f, Rn.FRandRange(260.f, 620.f)), Yaw = Rn.FRandRange(0.f, 360.f);
+		for (int32 k = 0; k < 7; ++k)
+		{
+			const float L = H * Rn.FRandRange(0.4f, 1.f);
+			Add(1, FTransform(FRotator(Rn.FRandRange(-7.f, 7.f), Yaw + k * 51.4f + Rn.FRandRange(-25.f, 25.f), Rn.FRandRange(-7.f, 7.f)), Base + FVector(Rn.FRandRange(-24.f, 24.f), Rn.FRandRange(-24.f, 24.f), -6.f), FVector(L * Rn.FRandRange(0.008f, 0.022f), Rn.FRandRange(0.26f, 0.46f), L / 82.f)), Tint(Leaf * 1.7f), 0.02f);
+		}
+		return;
+	}
+	if (Meadow > 0.02f && R < FMath::Clamp(0.25f + Meadow * 1.9f, 0.f, 0.9f))
+	{
+		const float H = FMath::Min(Deep - 25.f, Rn.FRandRange(38.f, 95.f) * (1.f + Meadow)), Wd = Rn.FRandRange(1.1f, 1.8f);
+		Add(0, FTransform(FRotator(Rn.FRandRange(-8.f, 8.f), Rn.FRandRange(0.f, 360.f), Rn.FRandRange(-8.f, 8.f)), Base - FVector(0, 0, 4.f), FVector(Wd, Wd, H / 84.f)), Tint(Leaf), 0.f);
+		return;
+	}
+	if (R > 0.958f)
+	{
+		// un anemone: una corona di tentacoli con la punta che brilla
+		const FLinearColor C = Lights[(Planet + (Rn.FRand() < 0.3f ? 1 : 0)) & 3];
+		const float Z = Rn.FRandRange(22.f, 58.f);
+		for (int32 k = 0; k < 9; ++k)
+		{
+			const FRotator Out(-Rn.FRandRange(18.f, 52.f), k * 40.f + Rn.FRandRange(-12.f, 12.f), 0.f);
+			Add(1, FTransform(Out, Base - FVector(0, 0, 2.f), FVector(0.12f, 0.11f, Z / 82.f)), C * 0.55f, 0.3f);
+			Add(2, FTransform(Out, Base + Out.RotateVector(FVector(0.f, 0.f, Z * 0.95f)), FVector(Z * 0.0014f)), C, 1.4f);
+		}
+		return;
+	}
+	if (R > 0.93f)
+	{
+		// un ventaglio di corallo: foglie larghe tutte sullo stesso piano
+		const FLinearColor C = Rn.FRand() < 0.6f ? FLinearColor(0.42f, 0.07f, 0.05f) : FLinearColor(0.45f, 0.25f, 0.10f);
+		const float Yaw = Rn.FRandRange(0.f, 360.f), H = FMath::Min(Deep - 25.f, Rn.FRandRange(35.f, 95.f));
+		for (int32 k = 0; k < 7; ++k) { Add(1, FTransform(FQuat(FRotator(0.f, Yaw, 0.f)) * FQuat(FRotator(0.f, 0.f, (k - 3) * 17.f + Rn.FRandRange(-4.f, 4.f))), Base - FVector(0, 0, 3.f), FVector(0.25f, 0.42f, H * (1.f - FMath::Abs(k - 3) * 0.11f) / 82.f)), Tint(C), 0.01f); }
+		return;
+	}
+	if (R > 0.78f)
+	{
+		const float Sz = Rn.FRandRange(7.f, 34.f);
+		const FVector Sc(Sz / 100.f, Sz * Rn.FRandRange(0.6f, 1.f) / 100.f, Sz * Rn.FRandRange(0.35f, 0.7f) / 100.f);
+		Add(2, FTransform(FRotator(Rn.FRandRange(-20.f, 20.f), Rn.FRandRange(0.f, 360.f), Rn.FRandRange(-20.f, 20.f)), Base + FVector(0, 0, Sc.Z * 20.f), Sc), Tint(FLinearColor(0.11f, 0.12f, 0.11f)), 0.f);
+	}
+}
+
 bool AEyeTerraGrass::BuildCell(const FIntPoint& C, float FromZ)
 {
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
@@ -103,8 +169,18 @@ bool AEyeTerraGrass::BuildCell(const FIntPoint& C, float FromZ)
 		FVector HP, HN;
 		float HD = 0.f;
 		if (!W->Raycast(FVector(X, Y, FromZ), FVector(0, 0, -1), 2600.f, V, HP, HN, HD)) { continue; }
-		if (HN.Z < 0.7f || HP.Z < (WaterLevel + 0.5f) * VoxelSize) { continue; }
+		if (HN.Z < 0.7f) { continue; }
 		const uint8 T = W->GetVoxel(V) & 0x7F;
+		if (HP.Z < (WaterLevel + 0.5f) * VoxelSize)
+		{
+			FSpot S;
+			S.Voxel = V;
+			S.Begin = Cell.Slots.Num();
+			SeaSpot(Cell, FVector(X, Y, HP.Z), T, Rn);
+			S.End = Cell.Slots.Num();
+			if (S.End > S.Begin) { Cell.Spots.Add(S); }
+			continue;
+		}
 		FLinearColor Blade, Petal(1.f, 1.f, 1.f), Heart(0.9f, 0.7f, 0.1f), Stone;
 		float PTuft = 0.f, PFlower = 0.f, PPebble = 0.f, HMin = 22.f, HMax = 58.f, PetalGlow = 0.f;
 		switch (T)
