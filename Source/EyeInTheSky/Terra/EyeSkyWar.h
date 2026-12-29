@@ -14,6 +14,7 @@
 #include "Terra/EyeGiantNet.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeCruiserParts.h"
+#include "Terra/EyeCruiserTown.h"
 #include "Terra/EyeRobotParts.h"
 #include "EyeSkyWar.generated.h"
 
@@ -118,6 +119,11 @@ struct FEyeCapital
 	bool bFlying = false, bHop = false;
 	float LandT = 25.f, BaseBorn = -1.f, DriveBorn = -1.f, FlyYaw = 0.f, HopYaw = 0.f;
 	FVector FlyPos = FVector::ZeroVector, HopFrom = FVector::ZeroVector;
+	// (Claude delle costruzioni) LA NAVE-CITTA': le case base hanno il loro aspetto (Terra/EyeCruiserTown, EyeCruiserMorph). Vuoto: un incrociatore della flotta
+	TSharedPtr<EyeCruiserTown::FRig> Town;
+	EyeCruiserTown::FLanded TownSite;       // dove si apre
+	bool bTownDown = false, bTownRuin = false;
+	float TownOpen = 0.f, TownBlend = 0.f, TownBite = 0.f;
 };
 
 /** Una nave da sbarco: scende dall'orbita, si ferma sopra il suolo, cala i soldati, risale. */
@@ -294,6 +300,15 @@ private:
 	bool BasePose(int32 i, FVector& Pos, FRotator& Rot);
 	void Touchdown(int32 i);
 	void CrushBases();
+	// (Claude delle costruzioni) l'aspetto delle case base (Terra/EyeCruiserMorph.cpp)
+	bool BuildTown(FEyeCapital& C, int32 s);
+	void TownRest(FEyeCapital& C, const FVector& To);
+	void TownTick(int32 i, float Dt);
+	void TownTouch(int32 i);
+	void TownPushOut(const FEyeCapital& C, const TCHAR* Why);
+	void TownRuin(FEyeCapital& C, const FVector& Camp, const FVector& To);
+	bool TownSeat(int32 i, const AEyeSurvivor* Me) const;
+	void TownLift(const FEyeCapital& C);
 	const struct FEyeNetBase* NetBase(int32 i) const;   // (Terra/EyeCruiserDrive.cpp)
 	void DriveBases(float Dt);
 	void DriveTest(float Dt);

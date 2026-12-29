@@ -81,6 +81,7 @@ struct FEyeVoxColumn
 	uint8 PendingMask = 0;     // sezioni in calcolo
 	UE::Tasks::TTask<TSharedPtr<FEyeVoxColumnMesh>> MeshTask;
 	double LastWanted = 0.0;
+	bool bRenew = false;       // (Claude delle costruzioni) il mondo qui e' cambiato (RenewArea): si rifa' di nascosto e si cambia quando e' pronta, senza lasciare buchi
 	bool bStale = false;       // (Claude di Simo) il mondo qui e' cambiato (RegenArea): appena e' libera si butta e si rifa'
 	uint32 BaseSerial = 0;     // (Claude di Manu) com'erano le caserme quando e' partita la generazione
 };
@@ -262,6 +263,12 @@ private:
 	void UpdateColumns(double Now);
 	/** (Claude di Simo) Rifa' da capo le colonne attorno a un punto (uu): il cratere di una luna caduta. */
 public:
+	/** (Claude delle costruzioni) Come RegenArea, ma il mondo vecchio resta li' (e ci si cammina) finche' quello nuovo non e' pronto. */
+	void RenewArea(const FVector& Center, double Radius);
+	/** Quante colonne aspettano ancora di essere rifatte li' attorno. */
+	int32 RenewLeft(const FVector& Center, double Radius) const;
+	/** I blocchi rotti dall'ultima volta fra le colonne Lo e Hi (Seen: quelli gia' detti). */
+	void NewScars(const FIntPoint& Lo, const FIntPoint& Hi, TMap<FIntPoint, TSet<int32>>& Seen, TArray<FIntVector>& Out) const;
 	void RegenArea(const FVector& Center, double Radius);
 private:
 	void LaunchGen(FEyeVoxColumn& C);

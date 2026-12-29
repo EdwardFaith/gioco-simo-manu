@@ -70,7 +70,7 @@ c = lerp(c, min(c * 1.7 + 0.03, 1.0), freddo * smoothstep(0.62, 0.80, d2 * 0.6 +
 def materiale(rotto=False, mostro=False, scavo=False):
     """Prende il codice di materiale() e ci infila lo strato: cosi' ogni cambio futuro a M_CorpoVero arriva anche qui."""
     import inspect
-    src = inspect.getsource(VE.materiale); nome = ("M_CorpoMostroScavo" if scavo else "M_CorpoMostro") if mostro else ("M_CorpoRiccoRotto" if rotto else "M_CorpoRicco")
+    src = inspect.getsource(VE.materiale); nome = ("M_CorpoMostroScavo" if scavo else "M_CorpoMostro") if mostro else ("M_CorpoRiccoRotto" if rotto else ("M_CorpoRiccoScavo" if scavo else "M_CorpoRicco"))
     def cambia(a, b):
         nonlocal src
         assert src.count(a) == 1, (src.count(a), a); src = src.replace(a, b)
@@ -84,7 +84,7 @@ def materiale(rotto=False, mostro=False, scavo=False):
            "    for e, p in ((ba3, P.MP_BASE_COLOR),")
     G = dict(VE.__dict__); G["RICCO"] = RICCO; G["DENTRO_"] = DENTRO if not mostro else DENTRO.replace("float3 q = PL * 0.01,", "float3 q = PL * 0.0017,").replace("Mas = float3(ru,", MOSTRO + "Mas = float3(ru,")
     exec(src, G)
-    return G["materiale"](rotto, scavo) if mostro else G["materiale"](rotto)
+    return G["materiale"](rotto, scavo)
 
 
 if __name__ == "__main__":
@@ -92,6 +92,7 @@ if __name__ == "__main__":
     if os.environ.get("EYE_MOSTRI"):   # EYE_MOSTRI=1 (rifa' i due materiali) o 2 (li prende come sono)
         if os.environ["EYE_MOSTRI"] == "1": mat = materiale(False, True); materiale(False, True, True)
         else: mat = eal.load_asset("/Game/Materials/M_CorpoMostro")
+    elif os.environ.get("EYE_SCAVO"): mat = eal.load_asset("/Game/Materials/M_CorpoRicco"); materiale(scavo=True)   # (Claude delle costruzioni) M_CorpoRiccoScavo: i pezzi delle navi coi cubetti che mancano
     elif os.environ.get("EYE_NOMAT"): mat = eal.load_asset("/Game/Materials/M_CorpoRicco")
     else: mat = materiale(); materiale(True)
     solo = tuple(x for x in os.environ.get("EYE_SOLO", "").split(",") if x)

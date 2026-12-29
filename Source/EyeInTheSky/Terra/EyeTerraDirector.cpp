@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeCruiserTown.h"
 #include "Terra/EyeStory.h"   // (Claude di Manu) in campagna non sei di nessuno: SideOf
 #include "Terra/EyeDeathReplay.h"
 #include "Terra/EyeBlastFeel.h"
@@ -409,7 +410,9 @@ void AEyeTerraDirector::UpdateHorizon(float Dt, const FVector& Cam, const FLinea
 	if (!W) { return; }
 	if (!HorizonMat)
 	{
-		UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Horizon.M_Horizon"));
+		// (Claude delle costruzioni) la stessa foschia, che pero' lascia intravedere le navi-citta' (Tools/foschia_navi.py)
+		UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_HorizonNavi.M_HorizonNavi"));
+		if (!M) { M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Horizon.M_Horizon")); }
 		if (!M) { return; }
 		HorizonMat = UMaterialInstanceDynamic::Create(M, this);
 		Post->Settings.AddBlendable(HorizonMat, 1.f);
@@ -432,6 +435,13 @@ void AEyeTerraDirector::UpdateHorizon(float Dt, const FVector& Cam, const FLinea
 	HorizonMat->SetScalarParameterValue(TEXT("Far"), Far);
 	HorizonMat->SetScalarParameterValue(TEXT("Amount"), bOff || AEyeTerraSpace::InOrbit(this) ? 0.f : 1.f - FMath::Clamp(AEyeTerraSpace::SkyAlpha(this) * 3.f, 0.f, 1.f));
 	HorizonMat->SetVectorParameterValue(TEXT("Haze"), Haze);
+	{
+		FVector4 Near2[2]; FVector4 Low;
+		EyeCruiserTown::Beacons(Cam, Near2, Low);
+		HorizonMat->SetVectorParameterValue(TEXT("NaveA"), FLinearColor(Near2[0].X, Near2[0].Y, Near2[0].Z, Near2[0].W));
+		HorizonMat->SetVectorParameterValue(TEXT("NaveB"), FLinearColor(Near2[1].X, Near2[1].Y, Near2[1].Z, Near2[1].W));
+		HorizonMat->SetVectorParameterValue(TEXT("NaveC"), FLinearColor(Low.X, Low.Y, Low.Z, Low.W));
+	}
 }
 
 void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)

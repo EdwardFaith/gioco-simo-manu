@@ -1618,7 +1618,7 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	const FVector Want = Mid + FVector(FMath::Sin(Time * 0.03f) * 40000.f, FMath::Cos(Time * 0.023f) * 40000.f, 85000.f);
 	BattleCenter = BattleCenter.IsZero() ? Want : FMath::VInterpTo(BattleCenter, Want, Dt, 0.05f);
 	// (Claude di Simo) IN RETE: vicino alla battaglia di chi ospita, chi e' entrato vede la sua (stessi incrociatori, caccia, navi)
-	if (Player) { PrepareBases(Dt, PlayerPos); DriveBases(Dt); CrushBases(); }   // (Claude di Manu) gli incrociatori a terra, le case base
+	if (Player) { PrepareBases(Dt, PlayerPos); DriveBases(Dt); CrushBases(); for (int32 i = 0; i < Capitals.Num(); ++i) { TownTick(i, Dt); } }   // (Claude di Manu) gli incrociatori a terra, le case base
 	if (EyeNet::IsClient(this))
 	{
 		const AEyeNetState* NS = AEyeNetState::Get(this);

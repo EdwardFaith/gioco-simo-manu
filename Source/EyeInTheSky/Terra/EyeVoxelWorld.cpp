@@ -1,4 +1,5 @@
 #include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeCruiserTown.h"
 #include "Terra/EyeCityShield.h"
 #include "Terra/EyePlanetSky.h"
 #include "Terra/EyeLamps.h"
@@ -2136,6 +2137,77 @@ void AEyeVoxelWorld::RegenArea(const FVector& Center, double Radius)
 	UE_LOG(LogTemp, Display, TEXT("EyeVoxelWorld: %d colonne da rifare"), N);
 }
 
+/** (Claude delle costruzioni) Le case lontane sotto un incrociatore-citta': si rimpiccioliscono a niente una per una, e tornano quando riparte. Rifarle tutte (26 mila) fermava il gioco per un momento. */
+namespace
+{
+	TMap<TWeakObjectPtr<const UInstancedStaticMeshComponent>, TMap<int32, FTransform>> GFarHidden;
+
+	int32 HideFarHouses(UInstancedStaticMeshComponent* C)
+	{
+		if (!C || C->GetInstanceCount() == 0) { return 0; }
+		TMap<int32, FTransform>& Was = GFarHidden.FindOrAdd(C);
+		TArray<TPair<int32, FTransform>> Set;
+		const FVector At = C->GetComponentLocation();
+		for (int32 i = 0, N = C->GetInstanceCount(); i < N; ++i)
+		{
+			const FTransform* Old = Was.Find(i);
+			FTransform T;
+			if (Old) { T = *Old; } else { C->GetInstanceTransform(i, T, false); }
+			const FVector P = At + T.GetLocation();
+			const bool bUnder = EyeCruiserTown::Covers(FMath::FloorToInt(P.X / VoxelSize), FMath::FloorToInt(P.Y / VoxelSize));
+			if (bUnder == (Old != nullptr)) { continue; }
+			if (bUnder) { Was.Add(i, T); T.SetScale3D(FVector::ZeroVector); } else { Was.Remove(i); }
+			Set.Emplace(i, T);
+		}
+		for (int32 k = 0; k < Set.Num(); ++k) { C->UpdateInstanceTransform(Set[k].Key, Set[k].Value, false, k + 1 == Set.Num(), true); }
+		return Set.Num();
+	}
+}
+
+void AEyeVoxelWorld::RenewArea(const FVector& Center, double Radius)
+{
+	int32 N = 0;
+	for (TPair<FIntPoint, TUniquePtr<FEyeVoxColumn>>& It : Columns)
+	{
+		const FVector2D C((It.Key.X + 0.5) * ChunkSize * VoxelSize, (It.Key.Y + 0.5) * ChunkSize * VoxelSize);
+		if (FVector2D::Distance(C, FVector2D(Center)) < Radius + ChunkSize * VoxelSize * 0.75) { It.Value->bRenew = true; ++N; }
+	}
+	auto In = [&](const FIntVector& V) { return FVector2D::Distance(FVector2D(V.X, V.Y) * VoxelSize, FVector2D(Center)) < Radius + ChunkSize * VoxelSize; };
+	for (auto It = BlockDamage.CreateIterator(); It; ++It) { if (In(It.Key())) { It.RemoveCurrent(); } }
+	for (auto It = PendingCollapse.CreateIterator(); It; ++It) { if (In(*It)) { It.RemoveCurrent(); } }
+	for (auto It = Broken.CreateIterator(); It; ++It) { if (In(*It)) { It.RemoveCurrent(); } }
+	LoadSeeds.RemoveAll(In);
+	FarNearCenter = FarFarCenter = FVector(1e12);   // anche il suolo lontano
+	const double T0 = FPlatformTime::Seconds();
+	const int32 Far = HideFarHouses(CityBox) + HideFarHouses(CityRound);
+	// ripartito, ma le case erano state fatte quando lui c'era gia': non ci sono proprio, si rifanno
+	if (Far == 0 && !EyeCruiserTown::Covers(FMath::FloorToInt(Center.X / VoxelSize), FMath::FloorToInt(Center.Y / VoxelSize))) { CityCenter = FVector(1e12); }
+	UE_LOG(LogTemp, Display, TEXT("EyeVoxelWorld: %d colonne da rinnovare, %d case lontane cambiate in %.1f ms"), N, Far, (FPlatformTime::Seconds() - T0) * 1000.0);
+}
+
+int32 AEyeVoxelWorld::RenewLeft(const FVector& Center, double Radius) const
+{
+	int32 N = 0;
+	for (const TPair<FIntPoint, TUniquePtr<FEyeVoxColumn>>& It : Columns)
+	{
+		const FVector2D C((It.Key.X + 0.5) * ChunkSize * VoxelSize, (It.Key.Y + 0.5) * ChunkSize * VoxelSize);
+		if (FVector2D::Distance(C, FVector2D(Center)) < Radius && (It.Value->bRenew || It.Value->bGenPending)) { ++N; }
+	}
+	return N;
+}
+
+void AEyeVoxelWorld::NewScars(const FIntPoint& Lo, const FIntPoint& Hi, TMap<FIntPoint, TSet<int32>>& Seen, TArray<FIntVector>& Out) const
+{
+	for (int32 y = Lo.Y; y <= Hi.Y; ++y) for (int32 x = Lo.X; x <= Hi.X; ++x)
+	{
+		const TUniquePtr<FEyeVoxColumn>* C = Columns.Find(FIntPoint(x, y));
+		if (!C || !(*C)->Scars.IsValid()) { continue; }
+		TSet<int32>& S = Seen.FindOrAdd(FIntPoint(x, y));
+		if (S.Num() == (*C)->Scars->Num()) { continue; }
+		for (const int32 K : *(*C)->Scars) { bool bHad = false; S.Add(K, &bHad); if (!bHad) { Out.Add(FIntVector(x * ChunkSize + (K & 31), y * ChunkSize + ((K >> 5) & 31), K >> 10)); } }
+	}
+}
+
 void AEyeVoxelWorld::LaunchGen(FEyeVoxColumn& C)
 {
 	const FGenerator G = Gen;
@@ -2191,6 +2263,17 @@ void AEyeVoxelWorld::FinishGen(FEyeVoxColumn& C)
 		C.Sections[s] = MoveTemp(R->Sections[s]);
 	}
 	C.Roof = MoveTemp(R->Roof);
+	if (C.bGenerated)
+	{
+		// (Claude delle costruzioni) una colonna rinnovata: il disegno vecchio resta finche' non c'e' il nuovo; quelle accanto rifanno i bordi
+		C.Scars.Reset();
+		C.bModified = false;
+		for (int32 dy = -1; dy <= 1; ++dy) for (int32 dx = -1; dx <= 1; ++dx)
+		{
+			const FIntPoint N = C.Key + FIntPoint(dx, dy);
+			if (FEyeVoxColumn* Nc = FindColumn(N)) { if (Nc->MeshedMask | Nc->PendingMask) { Nc->DirtyMask = 0xFF; } }
+		}
+	}
 	C.TopZ.SetNum(ChunkSize * ChunkSize);
 	C.Biome.SetNum(ChunkSize * ChunkSize);
 	for (int32 i = 0; i < ChunkSize * ChunkSize; ++i)
@@ -2292,6 +2375,16 @@ void AEyeVoxelWorld::UpdateColumns(double Now)
 			FinishGen(C);
 		}
 	}
+	// (Claude delle costruzioni) mentre si rifa' il suolo sotto un incrociatore si lavora con meta' dei processori: con tutti, il disegno
+	// restava in coda ad aspettare (scatti di mezzo secondo). Quello che manca del tutto passa come sempre
+	static double RenewAt = -100.0;
+	const bool bCalm = Now >= RenewAt && Now - RenewAt < 12.0;
+	const int32 CalmTasks = FMath::Clamp(FTaskGraphInterface::Get().GetNumWorkerThreads() / 2, 2, 8);
+	auto WaitsRenewal = [&](const FIntPoint& Key)   // si ridisegna una volta sola, quando anche le otto accanto sono rifatte
+	{
+		for (int32 dy = -1; dy <= 1; ++dy) for (int32 dx = -1; dx <= 1; ++dx) { const FEyeVoxColumn* N = FindColumn(Key + FIntPoint(dx, dy)); if (N && N->bGenerated && (N->bRenew || N->bGenPending)) { return true; } }
+		return false;
+	};
 
 	const FIntPoint Center(FloorDiv(FMath::FloorToInt(Focus.X / VoxelSize), ChunkSize), FloorDiv(FMath::FloorToInt(Focus.Y / VoxelSize), ChunkSize));
 	for (const FIntPoint& O : Offsets)
@@ -2330,7 +2423,17 @@ void AEyeVoxelWorld::UpdateColumns(double Now)
 		if (C->bFine != bWantFine) { C->bFine = bWantFine; C->DirtyMask = 0xFF; }
 		const uint8 Need = C->DirtyMask | (uint8)~C->MeshedMask;
 		if (!Need || MeshInFlight >= MaxMeshTasks || !NeighborsGenerated(K)) { continue; }
+		if (bCalm && C->MeshedMask == 0xFF && ((MeshInFlight >= CalmTasks && O.SizeSquared() > 4) || WaitsRenewal(K))) { continue; }
 		LaunchMesh(*C, Need, C->MeshedMask == 0xFF && O.SizeSquared() <= 4);
+	}
+	// (Claude delle costruzioni) le colonne da rinnovare, prima le piu' vicine a chi guarda, coi posti rimasti liberi
+	if (!bSuspended)
+	{
+		TArray<TPair<int32, FEyeVoxColumn*>, TInlineAllocator<64>> Redo;
+		for (TPair<FIntPoint, TUniquePtr<FEyeVoxColumn>>& It : Columns) { if (It.Value->bRenew && It.Value->bGenerated && !It.Value->bGenPending) { Redo.Emplace((It.Key - Center).SizeSquared(), It.Value.Get()); } }
+		if (Redo.Num()) { RenewAt = Now; }
+		Redo.Sort([](const TPair<int32, FEyeVoxColumn*>& A, const TPair<int32, FEyeVoxColumn*>& B) { return A.Key < B.Key; });
+		for (const TPair<int32, FEyeVoxColumn*>& Q : Redo) { if (GenInFlight + MeshInFlight >= CalmTasks) { break; } Q.Value->bRenew = false; LaunchGen(*Q.Value); }
 	}
 
 	// In rete (chi ospita): il mondo resta vivo anche attorno agli altri giocatori (solo i dati, senza mesh:
@@ -2473,11 +2576,13 @@ void AEyeVoxelWorld::UpdateFar(double Now)
 			{
 				UInstancedStaticMeshComponent* C = k ? CityRound : CityBox;
 				C->ClearInstances();
+				GFarHidden.Remove(C);
 				C->SetWorldLocation(CityCenter);
 				if (R->Xf[k].Num() == 0) { continue; }
 				C->PreAllocateInstancesMemory(R->Xf[k].Num());
 				C->AddInstances(R->Xf[k], false, false, false);
 				C->SetCustomData(0, R->Xf[k].Num() - 1, R->Data[k], true);
+				HideFarHouses(C);   // e' atterrato un incrociatore mentre si facevano
 			}
 			UE_LOG(LogTemp, Display, TEXT("EyeVoxelWorld: palazzi lontani %d + %d"), R->Xf[0].Num(), R->Xf[1].Num());
 		}

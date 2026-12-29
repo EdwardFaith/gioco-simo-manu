@@ -5,6 +5,7 @@
 // (Terra/EyeMoons.cpp) ha il bonus della luna e puo' guidarla fino a farla schiantare sul suo pianeta.
 // Dove una luna e' caduta (SetImpacts) il pianeta ha un cratere vero: conca, argine, palazzi rasi al suolo, terra bruciata.
 #include "Terra/EyeTerraGen.h"
+#include "Terra/EyeCruiserTown.h"
 #include "Terra/EyeTerraStamp.h"
 
 namespace EyeTerra
@@ -80,7 +81,7 @@ namespace EyeTerra
 		FColumnSample S = Sample(X, Y);
 		TArray<FMoonImpact> All;
 		GetImpacts(All);
-		if (All.Num() == 0) { return S; }
+		if (All.Num() == 0) { EyeCruiserTown::GroundAt(X, Y, S); return S; }   // (Claude delle costruzioni) sotto un incrociatore il suolo e' spianato
 		WrapVoxel(X, Y);
 		const int32 Pl = PlanetAt(X);
 		for (const FMoonImpact& K : All)
@@ -93,6 +94,7 @@ namespace EyeTerra
 			S.Biome = EBiome::Crater;
 			if (D < 1.15f) { S.CityWeight = 0.f; S.Urban = S.Sprawl = 0.f; }
 		}
+		EyeCruiserTown::GroundAt(X, Y, S);
 		return S;
 	}
 

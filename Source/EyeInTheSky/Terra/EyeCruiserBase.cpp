@@ -492,18 +492,24 @@ void AEyeSkyWar::PrepareBases(float Dt, const FVector& PlayerPos)
 	const AEyeNetState* N = AEyeNetState::Get(this);
 	const FLayout* L = EyeFrontline::On(this) ? EyeConquest::Get(this) : nullptr;
 	const int32 Pl = PlanetAtWorld(PlayerPos.X);
-	const FEyeNetBase* Of[6] = { nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };
-	if (N && L) { for (const FEyeNetBase& B : N->Conquest.Bases) { if (B.State != 2 && B.Side < 3 && L->Cities.IsValidIndex(B.City) && L->Cities[B.City].Planet == Pl) { Of[B.Side + (B.Slot ? 3 : 0)] = &B; } } }
-	if ((Of[3] || Of[4] || Of[5]) && Capitals.Num() == 3)
+	// (Claude delle costruzioni) le case base sono navi loro (le navi-citta'): da 3 a 5 le prime, da 6 a 8 le seconde. Le tre della flotta restano in cielo
+	const FEyeNetBase* Of[9] = {}, *Dead[9] = {};
+	if (N && L) { for (const FEyeNetBase& B : N->Conquest.Bases) { if (B.State != 2 && B.Side < 3 && L->Cities.IsValidIndex(B.City) && L->Cities[B.City].Planet == Pl) { Of[3 + B.Side + (B.Slot ? 3 : 0)] = &B; } else if (B.State == 2 && B.Pilot < 0 && B.Side < 3 && L->Cities.IsValidIndex(B.City) && L->Cities[B.City].Planet == Pl) { Dead[3 + B.Side + (B.Slot ? 3 : 0)] = &B; } } }
+	if (L) { EyeCruiserTown::Warm(); }
+	bool bAnyBase = false;
+	for (const FEyeNetBase* B : Of) { bAnyBase |= B != nullptr; }
+	for (const FEyeNetBase* B : Dead) { bAnyBase |= B != nullptr; }
+	if (bAnyBase && Capitals.Num() == 3)
 	{
-		Capitals.SetNum(6);
-		for (int32 s = 0; s < 3; ++s) { Capitals[3 + s].Side = s; }
+		Capitals.SetNum(9);
+		for (int32 s = 0; s < 6; ++s) { Capitals[3 + s].Side = s % 3; }
 		UE_LOG(LogTemp, Display, TEXT("EyeCasaBase: posto per i secondi incrociatori"));
 	}
 	for (int32 i = 0; i < Capitals.Num(); ++i)
 	{
 		FEyeCapital& C = Capitals[i];
-		const FEyeNetBase* B = i < 6 ? Of[i] : nullptr;
+		const FEyeNetBase* B = i < 9 ? Of[i] : nullptr;
+		if (i < 9 && !B && Dead[i] && !C.Root) { TownRuin(C, Dead[i]->At, (L->Cities[Dead[i]->City].Center() - FVector(Dead[i]->At)).GetSafeNormal2D()); continue; }   // (Claude delle costruzioni)
 		if (!B)
 		{
 			if (C.bBase)
@@ -521,8 +527,8 @@ void AEyeSkyWar::PrepareBases(float Dt, const FVector& PlayerPos)
 		if (!C.Root)
 		{
 			C.Offset = FVector(0.f, 0.f, 90000.f);
-			BuildCapital(C, C.Side);
-			UE_LOG(LogTemp, Display, TEXT("EyeCasaBase: costruito il secondo incrociatore dei %s"), SideName(C.Side));
+			if (!BuildTown(C, C.Side)) { BuildCapital(C, C.Side); }   // (Claude delle costruzioni) la nave-citta'; se mancano i suoi dati, l'incrociatore di prima
+			UE_LOG(LogTemp, Display, TEXT("EyeCasaBase: costruito l'incrociatore dei %s che fa da casa base"), SideName(C.Side));
 		}
 		if (C.bSinking) { continue; }   // sta cadendo: BasePose lo dice a chi ospita
 		const float Net = N->Conquest.Clock - B->Born;
@@ -550,6 +556,7 @@ void AEyeSkyWar::PrepareBases(float Dt, const FVector& PlayerPos)
 			C.BaseYaw = To.Rotation().Yaw;
 			const FVector Mid = C.BaseAt - To * (C.Hull.Max.X + ProwGap);
 			C.BaseRest = FVector(Mid.X, Mid.Y, CapGround(C, Mid, C.BaseYaw) + C.Parts.GroundOff);
+			if (C.Town) { TownRest(C, To); C.Parts.Open = C.bTouched && B->State == 1 ? 1.f : C.Parts.Open; }   // (Claude delle costruzioni) a quarti di giro, col campo davanti; chi entra e la trova a terra la vede gia' aperta
 			UE_LOG(LogTemp, Display, TEXT("EyeCasaBase: lo scafo %d va a %s, quota %.0f m, appoggio %.0f m, lungo %.0f m"), i, *C.BaseRest.ToCompactString(), C.BaseRest.Z / 100.f, C.Parts.GroundOff / 100.f, C.Hull.GetSize().X / 100.f);
 		}
 		if (B->State == 3 && !C.bFlying) { C.FlyPos = FVector(B->Fly).IsZero() ? C.BaseRest : FVector(B->Fly); C.FlyYaw = FVector(B->Fly).IsZero() ? C.BaseYaw : B->Yaw; C.Crush.Reset(); }
@@ -596,6 +603,7 @@ bool AEyeSkyWar::BasePose(int32 i, FVector& Pos, FRotator& Rot)
 void AEyeSkyWar::Touchdown(int32 i)
 {
 	FEyeCapital& C = Capitals[i];
+	if (C.Town) { TownTouch(i); return; }   // (Claude delle costruzioni) il suolo si spiana sotto la nave-citta', chi c'e' sotto va spinto fuori
 	const FVector Fw = FRotator(0.f, C.BaseYaw, 0.f).Vector(), Rt(-Fw.Y, Fw.X, 0.f);
 	const FVector G = C.BaseRest - FVector(0.f, 0.f, C.Parts.GroundOff);
 	AEyeSurvivor::Shake(this, C.BaseAt, 1.f, 90000.f);

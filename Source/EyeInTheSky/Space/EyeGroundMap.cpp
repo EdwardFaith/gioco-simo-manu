@@ -1,5 +1,6 @@
 // EYE IN THE SKY - (Claude di Manu) LA MAPPA VERA DEL PIANETA (vedi EyeGroundMap.h).
 #include "Space/EyeGroundMap.h"
+#include "Terra/EyeCruiserTown.h"
 
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
@@ -229,7 +230,7 @@ void EyeGroundMap::Houses(const FGenerator& Gen, const FVector& Center, double E
 		TArray<FMegaPart> Parts;
 		for (int32 j = -N; j <= N; ++j) for (int32 i = -N; i <= N; ++i)
 		{
-			FGenerator::FRelic Re; if (!(bCity ? Gen.MegaIn(Mx + i, My + j, Re) : Gen.RelicIn(Mx + i, My + j, Re)) || Re.Kind < 10 || InImpact((int32)Re.X, (int32)Re.Y, 1.12f)) { continue; }
+			FGenerator::FRelic Re; if (!(bCity ? Gen.MegaIn(Mx + i, My + j, Re) : Gen.RelicIn(Mx + i, My + j, Re)) || Re.Kind < 10 || InImpact((int32)Re.X, (int32)Re.Y, 1.12f) || EyeCruiserTown::Covers((int32)Re.X, (int32)Re.Y)) { continue; }
 			Parts.Reset(); MegaShape(Re.Kind, Re.Seed, Parts);
 			for (const FMegaPart& Pt : Parts)
 			{
@@ -254,6 +255,7 @@ void EyeGroundMap::Houses(const FGenerator& Gen, const FVector& Center, double E
 			const FBuilding& B = Lt.B;
 			if (!B.bValid || B.Kind != 0) { continue; }
 			if (InImpact(B.Min.X, B.Min.Y, 1.12f)) { continue; }   // (Claude di Simo) rasi al suolo da una luna
+			if (EyeCruiserTown::Covers((B.Min.X + B.Max.X) / 2, (B.Min.Y + B.Max.Y) / 2)) { continue; }   // (Claude delle costruzioni) schiacciati da un incrociatore
 			// (Claude di Manu) LA STESSA SAGOMA DI QUELLI A BLOCCHI: guglie che si stringono, torri d'ossa a vertebre, padiglioni a
 			// terrazze, cupole. Prima erano tutti barili larghi come il lotto: volando si vedevano sgonfiarsi appena arrivavano i blocchi
 			const int32 Slim = !B.Scene ? 0 : (B.Scene < 5 || B.Scene / 10 == 3 ? 13 : 9);   // i monumenti: solo la statua, non tutta la piazza

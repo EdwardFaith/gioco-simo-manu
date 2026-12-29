@@ -79,7 +79,13 @@ void AEyeWar::BaseOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, const 
 	if (!B) { return; }
 	if (Order == EyeGeneral::BaseFly)
 	{
-		if (B->State != 1 || FVector::Dist2D(By->GetActorLocation(), B->At) > 5000.f) { return; }
+		// (Claude delle costruzioni) al campo, o dentro la nave-citta': la plancia e' anche a 300 m dal campo, e chi entra restava a terra
+		bool bNear = FVector::Dist2D(By->GetActorLocation(), B->At) <= 5000.f;
+		if (const AEyeSkyWar* Sky = AEyeSkyWar::Get(this); Sky && !bNear && FVector::Dist2D(By->GetActorLocation(), B->At) < 60000.f)
+		{
+			for (int32 k = 0; k < Sky->NumCapitals() && !bNear; ++k) { bNear = Sky->IsBase(k) && Sky->GetCapitalSide(k) == F && FVector::Dist2D(By->GetActorLocation(), Sky->GetCapitalCenter(k)) < EyeCruiserTown::Radius(F) * EyeTerra::VoxelSize; }
+		}
+		if (B->State != 1 || !bNear) { return; }
 		B->State = 3;
 		B->Pilot = Id;
 		B->bHop = 0;
@@ -148,7 +154,9 @@ void AEyeSkyWar::DriveBases(float Dt)
 	{
 		FEyeCapital& C = Capitals[i];
 		const FEyeNetBase* B = NetBase(i);
-		C.Parts.Open = FMath::FInterpConstantTo(C.Parts.Open, B && B->State == 1 && C.bTouched ? 1.f : 0.f, Dt, 1.f / DoorTime);
+		const bool bWantOpen = B && B->State == 1 && C.bTouched;
+		// (Claude delle costruzioni) la nave-citta' ci mette 14-15 secondi ad aprirsi, la meta' a chiudersi
+		C.Parts.Open = FMath::FInterpConstantTo(C.Parts.Open, bWantOpen ? 1.f : 0.f, Dt, C.Town ? (bWantOpen ? 1.f : 2.f) / EyeCruiserTown::OpenTime(C.Side) : 1.f / DoorTime);
 		if (!B || !C.Root || C.bSinking || !Me) { continue; }
 		const int32 Id = IdOf(Me);
 		if (CommandCap == i)
@@ -166,7 +174,8 @@ void AEyeSkyWar::DriveBases(float Dt)
 		}
 		// al posto di guida: dietro ai mezzi, verso la prua
 		if (B->State != 1 || !C.bTouched || C.Side != (int32)Me->GetFaction() || Me->IsRiding() || Me->IsInMenu() || CommandCap >= 0 || !War) { continue; }
-		if (FVector::Dist2D(Me->GetActorLocation(), EyeFrontline::HelmSpot(this, *B)) > HelmReach || FMath::Abs(Me->GetActorLocation().Z - B->At.Z) > 1500.f) { continue; }
+		// (Claude delle costruzioni) si guida anche dalla poltrona in plancia, dentro la nave aperta
+		if (!TownSeat(i, Me) && (FVector::Dist2D(Me->GetActorLocation(), EyeFrontline::HelmSpot(this, *B)) > HelmReach || FMath::Abs(Me->GetActorLocation().Z - B->At.Z) > 1500.f)) { continue; }
 		Me->ShowMessage(FString::Printf(TEXT("[F] GUIDA L'INCROCIATORE (%.0f PUNTI COMANDO, NE HAI %d)"), EyeFrontline::FlyCost, FMath::FloorToInt(War->GetCP())), 0.4f);
 		const APlayerController* PC = Cast<APlayerController>(Me->GetController());
 		if (PC && PC->WasInputKeyJustPressed(EKeys::F)) { BoardBase(i); }
@@ -200,12 +209,32 @@ void AEyeSkyWar::DriveTest(float Dt)
 	}
 	const FEyeNetBase* B = NetBase(Idx);
 	const FVector Ship = GetCapitalCenter(Idx);
+	const FEyeCapital& C = Capitals[Idx];
+	auto Press = [Me](bool bDown) { if (APlayerController* PC = Cast<APlayerController>(Me->GetController())) { PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::F, bDown ? IE_Pressed : IE_Released, bDown ? 1.f : 0.f)); } };
 	{ static int32 Was = -1; if (B && B->State != Was) { Was = B->State; UE_LOG(LogTemp, Display, TEXT("EyeGuida: lo stato della casa base e' %d al passo %d, dopo %.0f s"), Was, Step, T); } }
 	switch (Step)
 	{
-	case 0: Me->Teleport(EyeFrontline::HelmSpot(this, *B) + FVector(0.f, 0.f, 100.f)); Go(); break;
-	case 1: if (T > 3.f) { Say(BoardBase(Idx), TEXT("chi entra chiede di guidare la sua casa base")); Go(); } break;
-	case 2: if (T > 2.f) { Say(B && B->State == 3 && IsCommanding(Me), TEXT("chi ospita dice di si' e la guida lui")); DebugCommandUp(1.f); DebugCommandInput(1.f, 0.1f, false); Go(); } break;
+	case 0:
+	{
+		// (Claude delle costruzioni) dentro la nave-citta': l'ascensore col tasto, poi la poltrona in plancia
+		static int32 Sub = 0;
+		FTransform X[3];
+		const bool bIn = C.Town && C.TownSite.bHull && EyeCruiserTown::CruiserSpot(C.TownSite, EyeCruiserTown::ESpot::LiftDown, 0, X[0]) && EyeCruiserTown::CruiserSpot(C.TownSite, EyeCruiserTown::ESpot::LiftUp, 0, X[1]) && EyeCruiserTown::CruiserSpot(C.TownSite, EyeCruiserTown::ESpot::Helm, 0, X[2]);
+		const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
+		if (Sub == 0) { Me->Teleport(EyeFrontline::HelmSpot(this, *B) + FVector(0.f, 0.f, 100.f)); Sub = 1; T = 0.f; }
+		else if (Sub == 1)
+		{
+			if (T > 90.f) { Say(false, TEXT("la nave-citta' non si apre")); Go(); break; }
+			if (T < 5.f || !bIn || !W || W->RenewLeft(X[0].GetLocation(), 6000.0) > 0 || W->GetPendingCount() > 0) { break; }
+			UE_LOG(LogTemp, Display, TEXT("EyeGuida: nave-citta' aperta dopo %.0f s"), T);
+			Me->Teleport(X[0].GetLocation() + FVector(0.f, 0.f, 20.f)); Sub = 2; T = 0.f;
+		}
+		else if (Sub == 2) { if (T > 2.f) { Press(true); Sub = 3; T = 0.f; } }
+		else if (Sub == 3) { if (T > 1.5f) { Press(false); const double D = FVector::Dist(Me->GetActorLocation(), X[1].GetLocation()); Say(D < 300.0, FString::Printf(TEXT("l'ascensore porta in plancia (a %.1f m dal posto, quota %.0f m)"), D / 100.0, (X[1].GetLocation().Z - X[0].GetLocation().Z) / 100.0)); Me->Teleport(X[2].GetLocation() + FVector(0.f, 0.f, 20.f)); Sub = 4; Go(); } }
+		break;
+	}
+	case 1: if (T > 3.f) { Say(TownSeat(Idx, Me), TEXT("e' alla poltrona, in piedi sul pavimento della plancia")); Press(true); Go(); } break;
+	case 2: if (T > 0.5f) { Press(false); } if (T > 2.f && ((B && B->State == 3 && IsCommanding(Me)) || T > 25.f)) { Say(B && B->State == 3 && IsCommanding(Me), TEXT("[F] dalla poltrona: chi ospita dice di si' e la guida lui")); DebugCommandUp(1.f); DebugCommandInput(1.f, 0.1f, false); Go(); } break;
 	case 3:
 		if (T < 22.f) { break; }
 		Say(B && FVector::Dist2D(Ship, A) > 10000.f && FVector::Dist(Ship, B->Fly) < 6000.f, FString::Printf(TEXT("vola: %.0f m, e gli altri lo sanno a %.0f m"), FVector::Dist2D(Ship, A) / 100.0, B ? FVector::Dist(Ship, B->Fly) / 100.0 : -1.0));
@@ -214,7 +243,14 @@ void AEyeSkyWar::DriveTest(float Dt)
 		Go();
 		break;
 	case 4: if (T > 4.f && B && (B->State == 1 || T > 40.f)) { Say(B->State == 1 && !Me->IsRiding() && FVector::Dist2D(Ship, A) < 500.f, FString::Printf(TEXT("lasciata, torna dov'era (stato %d, a bordo %d, a %.0f m)"), (int32)B->State, Me->IsRiding() ? 1 : 0, FVector::Dist2D(Ship, A) / 100.0)); Step = 8; Go(); } break;
-	case 5: if (T > 16.f) { Say(B && B->State == 3 && FVector::Dist2D(Ship, A) > 8000.f && FVector::Dist(Ship, B->Fly) < 5000.f, FString::Printf(TEXT("chi ospita vede volare la casa base dell'altro: %.0f m"), FVector::Dist2D(Ship, A) / 100.0)); Go(); } break;
+	case 5:
+	{
+		// il punto piu' lontano visto da qui, e di quanto la nave disegnata sta indietro rispetto a quello che dice la rete
+		static double Far = 0.0, Lag = 1e9;
+		if (B && B->State == 3 && FVector::Dist2D(Ship, A) > Far) { Far = FVector::Dist2D(Ship, A); Lag = FVector::Dist(Ship, B->Fly); }
+		if ((B && B->State == 1 && T > 3.f) || T > 60.f) { Say(Far > 8000.0 && Lag < 6000.0, FString::Printf(TEXT("chi ospita vede volare la casa base dell'altro: %.0f m, indietro di %.0f"), Far / 100.0, Lag / 100.0)); Go(); }
+		break;
+	}
 	case 6: if (B && B->State == 1 && T > 3.f) { Say(FVector::Dist2D(Ship, A) < 500.f, TEXT("e la vede tornare a terra")); Step = 8; Go(); } break;
 	default: break;
 	}
@@ -291,7 +327,7 @@ bool AEyeSkyWar::AskLand(int32 i, FString* Out)
 	if (City >= 0)
 	{
 		const FVector To = (L->Cities[City].Center() - Pos).GetSafeNormal2D();
-		if (EyeFrontline::LandingSpot(this, C.Side, Pos + To * (C.Hull.Max.X + 4500.0), City, At, &Why)) { OrderBase(i, EyeGeneral::BaseLand, At); return true; }
+		if (EyeFrontline::LandingSpot(this, C.Side, Pos + To * ((C.Town ? EyeCruiserTown::Radius(C.Side) * VoxelSize : C.Hull.Max.X) + 4500.0), City, At, &Why)) { OrderBase(i, EyeGeneral::BaseLand, At); return true; }
 	}
 	if (Out) { *Out = Why; }
 	GBackAt = Now + 4.0;
@@ -310,7 +346,7 @@ void AEyeSkyWar::LimitBase(float Dt, FEyeCapital& C, const FVector& Old)
 		C.HeldPos = C.BaseRest;
 		C.HeldRot = FRotator(0.f, C.BaseYaw, 0.f);
 		CmdSpeed = 0.f;
-		if (P) { P->ShowMessage(TEXT("SI CHIUDONO LE PORTE"), 0.4f); }
+		if (P) { P->ShowMessage(C.Town ? TEXT("LA NAVE SI RICHIUDE") : TEXT("SI CHIUDONO LE PORTE"), 0.4f); }
 		return;
 	}
 	if (PlanetAtWorld(C.HeldPos.X) != PlanetAtWorld(C.BaseRest.X) || FVector::Dist2D(C.HeldPos, C.BaseRest) > Leash)

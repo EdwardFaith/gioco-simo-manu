@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraGen.h"
+#include "Terra/EyeCruiserTown.h"
 #include "Terra/EyeTerraStamp.h"
 #include "Math/RandomStream.h"
 #include "Terra/EyeBarracksPlan.h"
@@ -2095,6 +2096,7 @@ namespace EyeTerra
 			for (int32 i = 0; i < ColumnVolume; ++i) { Out[i] = Map[Out[i]]; }
 		}
 		CarveImpacts(Out, X0, Y0, Samples);   // (Claude di Simo) le lune cadute: dopo tutto il resto
+		EyeCruiserTown::StampShips(Out, X0, Y0, Samples);   // (Claude delle costruzioni) gli incrociatori atterrati (Terra/EyeCruiserGround.cpp)
 		// (Claude di Manu) la piazza del nucleo: niente macerie ne' balconi che ci sporgono sopra, il suolo sotto i piedi e' pieno
 		if (CoreNear(X0 + ChunkSize / 2, Y0 + ChunkSize / 2, 25.f + ChunkSize))
 		{
