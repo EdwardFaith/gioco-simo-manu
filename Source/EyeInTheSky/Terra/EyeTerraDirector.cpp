@@ -494,7 +494,8 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	const FLinearColor FogSoft = FMath::Lerp(L.Fog, FLinearColor(FogLum, FogLum, FogLum), CityStyle(PlanetAtWorld(P.X)) == 2 ? 0.45f : 0.25f);
 	FogColor = FMath::Lerp(FogColor, FogSoft, FMath::Min(1.f, Dt * 0.5f));
 	// L'ora del giorno: l'Occhio comanda la luce e il colore del cielo
-	FLinearColor FogTint = FLinearColor::White;
+	FLinearColor FogTint = FLinearColor::White, NightAir = FLinearColor::White;
+	float NightAirK = 0.f;
 	if (AEyeTerraSky* Sky = AEyeTerraSky::Get(this))
 	{
 		const FEyeSkyLook& SL = Sky->GetLook();
@@ -504,7 +505,8 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		const float Shower=EyeClimate::Rain(this,WeatherPlanet);
 		const float Squall=EyeClimate::Storm(this,WeatherPlanet);
 		const float Cover=FMath::Clamp(Shower*0.68f+Squall*0.25f,0.f,1.f);
-		const float Twilight = 1.f-EyeMotion::Ease((float(Sky->GetSunDir().Z)+0.14f)/0.4f);
+		// (Claude di Manu) di notte l'Occhio e' chiuso ma resta ALTO nel cielo: contando solo l'altezza, in piena notte tutto il resto si comportava come di giorno
+		const float Twilight = FMath::Max(1.f-EyeMotion::Ease((float(Sky->GetSunDir().Z)+0.14f)/0.4f), 1.f - Sky->GetDaylight());
 		NightGrade=FMath::Lerp(NightGrade,Twilight,EyeMotion::Blend(1.7f,Dt));
 		WetGrade=FMath::Lerp(WetGrade,Cover,EyeMotion::Blend(1.2f,Dt));
 		Sun->SetIntensity(SL.SunIntensity*(1.f-Cover*0.43f+Fl*0.65f));
@@ -548,8 +550,8 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 			const bool bEmber = WeatherPlanet == 1 || WeatherPlanet == 6 || WeatherPlanet == 10;
 			FLinearColor Air = St == 2 ? FLinearColor(1.30f, 0.91f, 1.16f) : (bEmber ? FLinearColor(0.88f, 1.02f, 1.22f) : FLinearColor(1.06f, 1.f, 0.94f));
 			const float Lift = St == 2 ? 1.7f : 1.12f;   // e un po' piu' forte: nelle ombre si deve leggere di che cosa e' fatto
-			// di notte il cielo e' blu scuro e faceva lo stesso scherzo: la notte resta notte, ma le cose hanno il loro colore
-			Air = FMath::Lerp(Air * Lift, (St == 2 ? FLinearColor(1.26f, 1.06f, 0.74f) * 2.5f : FLinearColor(1.55f, 1.05f, 0.52f) * 3.1f), Twilight);
+			// di notte la luce e' quella della luna: fredda, appena piu' forte (il cielo di ogni pianeta non e' piu' blu: la vecchia correzione arancione tingeva tutto di fango)
+			Air = FMath::Lerp(Air * Lift, (St == 2 ? FLinearColor(1.18f, 1.f, 1.02f) * 1.75f : FLinearColor(0.90f, 1.f, 1.16f) * 1.35f), Twilight);
 			Air = FMath::Lerp(Air, FLinearColor::White, SpaceK);
 			static const bool bOldAir = FParse::Param(FCommandLine::Get(), TEXT("EyeAriaVecchia"));   // per confrontare
 			if (bOldAir) { Air = FLinearColor::White; }
@@ -567,6 +569,15 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		}
 		Fog->SetDirectionalInscatteringColor(SL.SunColor * 1.35f);
 		FogTint = SL.FogTint;
+		// (Claude di Manu) LA NOTTE: la nebbia era una parete grigia chiara e spegneva le luci. Adesso e' scura e prende il colore della citta' (viola, blu di luna, verde)
+		{
+			static const FLinearColor Glow[3] = { FLinearColor(1.30f, 0.80f, 1.75f), FLinearColor(0.66f, 0.88f, 1.55f), FLinearColor(0.50f, 1.20f, 0.95f) };
+			static const float DarkMost = [] { float V = 0.17f; FParse::Value(FCommandLine::Get(), TEXT("EyeNotteNebbia="), V); return V; }();
+			const float NightK = Twilight * (1.f - ShadeGrade) * (1.f - AEyeTerraSpace::SkyAlpha(this));
+			NightAir = Glow[FMath::Clamp((int32)CityStyle(WeatherPlanet), 0, 2)];
+			NightAirK = NightK * 0.9f;
+			FogTint = FMath::Lerp(FogTint, NightAir * FogTint.GetLuminance() * DarkMost, NightAirK);
+		}
 		SkyRefresh -= Dt;
 		if (SkyRefresh <= 0.f)
 		{
@@ -628,11 +639,13 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		const int32 HzPl = PlanetAtWorld(P.X);
 		{
 			// (Claude di Manu, 28/12) la foschia ha il colore dell'aria di quel pianeta: citta' lontana e cielo sono la stessa aria
-			const FLinearColor Hc = EyePlanetSky::Of(HzPl).Haze; const float Hl = Hz.GetLuminance() / FMath::Max(Hc.GetLuminance(), 0.05f);
+			const FLinearColor Hc = FMath::Lerp(EyePlanetSky::Of(HzPl).Haze, NightAir, NightAirK); const float Hl = Hz.GetLuminance() / FMath::Max(Hc.GetLuminance(), 0.05f);
 			const float Hk = CityStyle(HzPl) == 1 ? 1.25f : (CityStyle(HzPl) == 2 ? 0.75f : 1.f);
 			Hz = FMath::Lerp(Hz, Hc * Hl, 0.85f) * Hk;
 		}
 		UpdateHorizon(Dt, Player->GetEye(), Hz);
+		// (Claude di Manu) di notte la luce del cielo e' spinta per far leggere le strade: usata come foschia era un muro grigio. Li' comanda l'aria della citta'
+		if (HorizonMat) { HorizonMat->SetScalarParameterValue(TEXT("Cielo"), 1.f - 0.94f * NightAirK); }
 		UpdateFilter(Player);
 	}
 	Fog->SetFogDensity(Density);
@@ -695,9 +708,9 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 		const float Rain = WetGrade*Surface;
 		const float Sight = Player->GetAimAlpha();
 		PS.LensFlareIntensity = 0.07f*Surface*(1.f-Sight);
-		PS.BloomIntensity = FMath::Lerp(0.42f+0.12f*Night+0.035f*Rain,0.2f,SpaceK)*
+		PS.BloomIntensity = FMath::Lerp(0.42f+0.26f*Night+0.035f*Rain,0.2f,SpaceK)*   // (di notte le luci alonano)
 			FMath::Clamp(1.f+0.4f*EyeClimate::ExposureBias(this,P),0.4f,1.3f);
-		PS.BloomThreshold = 2.05f-0.47f*Night;
+		PS.BloomThreshold = 2.05f-1.05f*Night;
 		// (Claude di Manu) il mosso: poco camminando, di piu' correndo forte o cadendo, niente mirando. -EyeMosso=0 per confrontare
 		static const float Smear = [] { float V = 1.f; FParse::Value(FCommandLine::Get(), TEXT("EyeMosso="), V); return V; }();
 		const float Rush = FMath::Clamp((float(Player->GetVelocity().Size())-650.f)/2400.f,0.f,1.f);
