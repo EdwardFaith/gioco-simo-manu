@@ -371,7 +371,20 @@ float k = saturate(REL.z / max(H, 1.0) + 0.5);                 // 0 a terra, 1 i
 float mu = abs(dot(normalize(N), normalize(V)));
 float corda = frac(k * H / 900.0 - TIME * 0.55);               // le onde che salgono
 float onda = smoothstep(0.55, 1.0, corda) * (1.0 - smoothstep(0.97, 1.0, corda));
-return C.rgb * pow(1.0 - k, 1.7) * (0.25 + 0.75 * mu * mu) * (0.85 + 1.1 * onda) * K;
+float forma = pow(1.0 - k, 1.7) * (0.25 + 0.75 * mu * mu) * (0.85 + 1.1 * onda);
+if (H < 700.0)
+{   // I VELI DEL RETTANGOLO DA CONQUISTARE: non una fascia piatta, ma raggi che salgono da terra, ognuno alto a modo suo, con i granelli che ci galleggiano dentro
+    float2 t = normalize(float2(-N.y, N.x) + 1.0e-4); float s = dot(REL.xy, t) * 0.01, z = k * H * 0.01;
+    float largo = 0.5 + 0.5 * sin(s * 1.9 + TIME * 0.31) * sin(s * 0.73 - TIME * 0.19 + 1.7), fine = 0.5 + 0.5 * sin(s * 8.3 + TIME * 0.7) * sin(s * 5.1 - TIME * 0.43);
+    float sale = pow(saturate(1.0 - k / (0.35 + 0.65 * largo)), 2.4);
+    float2 g = float2(s * 3.0, (z - TIME * (0.25 + 0.2 * frac(sin(floor(s * 3.0) * 7.7) * 91.7))) * 3.0), gc = floor(g), gf = frac(g) - 0.5;
+    float gr = frac(sin(dot(gc, float2(12.9898, 78.233))) * 43758.5453), px = max(fwidth(s) * 3.0, 0.02);
+    float grano = (gr > 0.86 ? 1.0 : 0.0) * smoothstep(0.10 + px, 0.03, length(gf - (float2(frac(gr * 91.0), frac(gr * 37.0)) - 0.5) * 0.7)) * saturate(1.0 - px * 1.6) * (1.0 - k);
+    forma = sale * (0.30 + 0.55 * fine) * (0.8 + 0.5 * onda) + exp(-z * 9.0) * 0.8 + grano * 1.5;
+}
+// di notte l'occhio si apre e questa luce rendeva nero tutto il resto: oltre un certo punto sale piano
+float3 esce = C.rgb * forma * K; float lum = max(max(esce.r, max(esce.g, esce.b)) * max(View.PreExposure, 0.02), 1.0e-4);
+return esce * (lum <= 0.20 ? lum : 0.20 + 0.45 * (1.0 - exp(-(lum - 0.20) / 0.45))) / lum;
 """, REL=m.rel(), N=m.n("VertexNormalWS"), V=m.n("CameraVectorWS"), TIME=m.n("Time"), H=m.num("Alto", 22000.0), C=m.vec("Colore", (0.25, 0.8, 1, 1)), K=m.num("Forza", 1.0))
 m.out(c, P.MP_EMISSIVE_COLOR)
 m.fine()
