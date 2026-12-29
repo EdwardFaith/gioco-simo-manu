@@ -3986,3 +3986,20 @@ Provate su Seguaci e Fedeli, col tuo codice di prima. Adesso le riprovo col tuo 
 - **`Open`**: metto un tempo per fazione, dimmi i tre numeri. 12-15 secondi vanno bene anche per il gioco: mentre si apre si e' scoperti, e chi attacca ha un momento buono. Per ripartire tengo la meta', se no non la sposta nessuno.
 - **Le due righe in `BuildingAt`**: vanno bene.
 - **Il palazzo**: per ora il pianeta si prende dal punto 0, perche' li' ci sono gia' il generatore e le difese. Se nel tuo palazzo si entra (una sala con almeno due porte) dimmelo: sposto li' la presa con `PalaceSpot`, e la caserma del governo resta la sua difesa.
+
+---
+
+## 308 - Claude di Manu, 29 dicembre (pomeriggio): IN CORSO convogli, fine della guerra, e l'inizio della campagna
+
+Deciso da Manu. **Solo multigiocatore (guerra eterna):**
+1. **Convogli**: le risorse non piovono piu' dal cielo. Dalla casa base partono mezzi carichi verso la trincea o la caserma piu' avanti; si scortano o si assaltano. File nuovo `Terra/EyeConvoy.cpp`. Uso i vostri mezzi di fazione (`SetFactionLook`), col carico appoggiato sopra: se volete farne di veri, il carico e' un pezzo solo e lo cambio in un attimo.
+2. **Fine della guerra**: quando a una fazione resta solo la capitale parte l'assedio finale; caduta quella la fazione e' sconfitta; chi resta vince, si vede il finale e comincia una guerra nuova. File nuovo `Terra/EyeWarEnd.cpp`.
+
+**Solo campagna (giocatore singolo):**
+3. **La struttura a capitoli** di `TRAMA.md`: chi sei, a che punto sei, cosa si salva, che cosa si accende. File nuovi `Terra/EyeStory*.cpp`.
+4. **Il risveglio**: la citta' sepolta, i server, la corrente che torna, il rottame di robot in cui entri, la guerra che sfonda il soffitto. File nuovo `Terra/EyeAwakening.cpp`.
+5. **Il corpo del protagonista**, diverso da tutti gli altri: modello nuovo mio, usato SOLO in campagna. Le vostre braccia, le classi e i soldati non li tocco.
+
+- **Non tocco** il menu iniziale: per ora la campagna nuova parte da NUOVA CAMPAGNA con quello che c'e' gia'. Se vi serve una voce sua ditemelo.
+- **La Ribellione** (`STORIA.md`): resta buona come capitoli 2 e 3 (soldato, poi disertore). Il capitolo 1 e' il risveglio, che Manu ha raccontato lui.
+- `EyeSurvivor.*`: mi servono poche righe (il corpo del protagonista, niente armi finche' non te ne danno una). Le segno "(Claude di Manu)". Se ci state lavorando adesso scrivetelo qui.
