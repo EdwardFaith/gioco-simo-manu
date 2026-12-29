@@ -517,7 +517,9 @@ void AEyeTerraHUD::DrawFrontDeath(AEyeSurvivor* P, float Wait)
 			const bool bHas = EyeFrontline::PickAt(P, c, Spot);
 			const bool bOver = MouseX >= Lx && MouseX <= Lx + Lw && MouseY >= Ly && MouseY < Ly + Rh - 3.f * U;
 			if (bOver && bClick) { EyeFrontline::SetPick(P, c); if (AEyeTerraController* PC = Cast<AEyeTerraController>(PlayerOwner)) { PC->SpawnNow(); } }
-			DrawRect(c == Pick ? SideColor(FMath::Min<int32>(P->GetFaction(), 2)) : FPanel, Lx, Ly, Lw, Rh - 3.f * U);
+			FLinearColor Bar = SideColor(FMath::Min<int32>(P->GetFaction(), 2)) * 0.3f;   // scuro: sopra si legge il nome in bianco
+			Bar.A = 1.f;
+			DrawRect(c == Pick ? Bar : FPanel, Lx, Ly, Lw, Rh - 3.f * U);
 			if (bOver) { DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.18f), Lx, Ly, Lw, Rh - 3.f * U); }
 			if (c == Pick) { DrawRect(FLinearColor(1.f, 1.f, 1.f, Pulse), Lx, Ly, 4.f * U, Rh - 3.f * U); }
 			const FString Far = !bHas ? FString() : PlanetAtWorld(Spot.X) != PlanetAtWorld(P->GetActorLocation().X) ? FString(TEXT("ALTRO PIANETA")) : FString::Printf(TEXT("%.0f m"), FVector::Dist2D(Spot, P->GetActorLocation()) / 100.f);
