@@ -299,6 +299,8 @@ public:
 	UFUNCTION(Server, Reliable) void Server_CitizenHit(int32 Id, FVector_NetQuantize Point, bool bBlast, uint8 Blow, uint16 BlowForce, FVector_NetQuantizeNormal BlowDir);
 	/** (Claude di Simo) F su un soldato ferito (Terra/EyeLiveFront.cpp). */
 	UFUNCTION(Server, Reliable) void Server_Rescue(class AEyeTerraEnemy* E);
+	/** (Claude delle costruzioni) pianta o toglie una carica su un generatore (Terra/EyeSabotage.cpp). */
+	UFUNCTION(Server, Reliable) void Server_Sabotage(int32 Id, FVector_NetQuantize At, FVector_NetQuantizeNormal N, bool bPlant);
 	UFUNCTION(Server, Reliable) void Server_CitizenBlast(FVector_NetQuantize Center, float Radius);
 	/** (Claude di Simo) LA GUERRA NEL CIELO (Terra/EyeSkyWar.cpp): un colpo, il reattore che salta, il comando di un incrociatore. */
 	UFUNCTION(Server, Reliable) void Server_SkyShot(FVector_NetQuantize At, bool bBig, float Power);

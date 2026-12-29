@@ -140,6 +140,9 @@ void AEyeWar::Tick(float DeltaSeconds)
 	if (bSbarcoDuo && Me) { MoonRaidDuoTest(Dt, Me); }
 	UpdateBarracks(Dt, Me);
 	UpdateCores(Dt, Me);   // (Claude di Manu) i nuclei e gli scudi delle citta'
+	UpdateSabotage(Dt, Me);   // (Claude delle costruzioni) le cariche sui generatori
+	static const bool bSabotage = FParse::Param(FCommandLine::Get(), TEXT("EyeSabotaggioTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeSabotaggioCasa"));
+	if (bSabotage && Me) { SabotageTest(Dt, Me); }
 	static const bool bCoreTest = FParse::Param(FCommandLine::Get(), TEXT("EyeNucleoTest"));
 	if (bCoreTest && Me) { CoreTest(Dt, Me); }
 	UpdateFurnish(Dt, Me);

@@ -28,6 +28,17 @@ namespace EyeHalls
 		int32 Prune();
 	};
 
+	// la fonderia dei Seguaci (EyeFactionHalls.cpp)
+	struct FForgeDim
+	{
+		int32 H, Nave, Floors, Roof, Xa, Xs, Edge, Door, DoorHigh, Top;
+		float Rt, Tx, Rc;   // la torre: raggio e centro; il raggio delle ciminiere
+		explicit FForgeDim(int32 Size);
+		float TowerR(int32 Z) const { return Rt * (1.f - 0.32f * FMath::Clamp((Z - 8) / (float)(Top - 8), 0.f, 1.f)); }
+		/** Lo spessore del muro: sotto e' piu' sottile, cosi' si gira attorno al crogiolo. */
+		static float Thick(int32 Z) { return Z < 6 ? 1.6f : 2.f; }
+	};
+
 	// il tempio dei Fedeli (EyeFactionTemple.cpp)
 	struct FTempleDim
 	{

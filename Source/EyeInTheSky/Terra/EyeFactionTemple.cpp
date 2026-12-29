@@ -77,7 +77,7 @@ namespace EyeHalls
 			void Columns()
 			{
 				const int32 C = D.H - D.Cap, Top = D.Fl - 1;
-				const float Rb = D.Cap - 1.4f;
+				const float Rb = D.Cap * 0.8f;   // (in proporzione: sotto la colonna scolpita di EyeHallDress)
 				for (int32 Sx : { -1, 1 }) for (int32 Sy : { -1, 1 })
 				for (int32 y = Sy * C - D.Cap; y < Sy * C + D.Cap; ++y) for (int32 x = Sx * C - D.Cap; x < Sx * C + D.Cap; ++x)
 				{
@@ -86,8 +86,8 @@ namespace EyeHalls
 					{
 						const float T = z / (float)Top;
 						const bool bShaft = L < Rb * (1.f - 0.14f * T);
-						const bool bFoot = z == 0 ? Sq < D.Cap : (z == 1 && L < Rb + 0.8f);
-						const bool bHead = z >= Top - 3 && z < Top && L < Rb + 0.5f * (z - Top + 4);
+						const bool bFoot = z == 0 ? Sq < D.Cap : (z <= 2 && L < D.Cap);
+						const bool bHead = z >= Top - 3 && z < Top && L < Rb * 0.9f;
 						if (z == Top) { Set(x, y, z, Marble); }
 						else if (bFoot) { Set(x, y, z, z == 0 ? Marble : MarbleGold); }
 						else if (bHead) { Set(x, y, z, z == Top - 1 ? HaloGold : MarbleGold); }
@@ -109,6 +109,7 @@ namespace EyeHalls
 						if (i + 2 < D.Fl - 1) { Set(x, Side(S, D.Sw), i + 2, HaloGold); }
 					}
 				}
+				for (int32 S : { -1, 1 }) { Box(D.H - 2, Side(S, D.Sw), 0, D.H - 1, Side(S, D.Sw), 5, Marble); }   // i pilastrini in fondo
 				Taken.Add({ FBox2f(FVector2f(D.Xt - 1, -D.Sw - 1), FVector2f(D.H, D.Sw + 1)), 0, D.Fl + 5 });
 			}
 
@@ -128,7 +129,7 @@ namespace EyeHalls
 						if (L < Out - 0.9f && P.Get(x, y, F - 2) == 0 && !(x >= D.Xt && x < D.H && y >= -D.Sw - 1 && y <= D.Sw)) { Set(x, y, F - 2, L > Out - 2.f ? (uint8)HaloGold : (uint8)Marble); }
 					}
 					// il parapetto del ballatoio, aperto verso i capitelli
-					if (L >= Out - 1.f && L < Out && FMath::Abs(FMath::Abs(FMath::Abs(x + 0.5f) - FMath::Abs(y + 0.5f))) > D.Cap) { Set(x, y, F, ((x + y) & 1) ? MarbleGold : Marble); Set(x, y, F + 1, Marble); }
+					if (L >= Out - 1.f && L < Out && FMath::Abs(FMath::Abs(FMath::Abs(x + 0.5f) - FMath::Abs(y + 0.5f))) > D.Cap) { Set(x, y, F, HiddenHull); Set(x, y, F + 1, HiddenHull); }   // (si vede la balaustra scolpita di EyeHallDress; questi fermano e si rompono)
 					// il muro con le finestre alte; verso gli angoli, le porte
 					if (L >= D.R - 1.5f && L < D.R)
 					{
@@ -146,9 +147,9 @@ namespace EyeHalls
 						}
 					}
 					// le lesene
-					if (L >= D.R && L < D.R + 0.9f && FMath::Abs(A) > 15.f - FMath::RadiansToDegrees(0.9f / D.R)) { for (int32 z = F; z < F + D.High; ++z) { Set(x, y, z, z >= F + D.High - 2 ? HaloGold : Marble); } }
+					if (L >= D.R && L < D.R + 0.25f && FMath::Abs(A) > 15.f - FMath::RadiansToDegrees(0.9f / D.R)) { for (int32 z = F; z < F + D.High; ++z) { Set(x, y, z, z >= F + D.High - 2 ? HaloGold : Marble); } }
 					// il cornicione
-					if (L >= D.R - 2.5f && L < D.R + 1.1f) { Set(x, y, F + D.High, L > D.R + 0.2f ? HaloGold : Marble); }
+					if (L >= D.R - 2.5f && L < D.R + 0.3f) { Set(x, y, F + D.High, L > D.R + 0.2f ? HaloGold : Marble); }
 					// la cupola: un guscio, con le costole d'oro e la lanterna
 					const float Rd = D.R - 0.4f, Kz = 0.56f;
 					for (int32 z = 0; z <= FMath::CeilToInt(Rd * Kz); ++z)
@@ -188,29 +189,29 @@ namespace EyeHalls
 						uint8 T = z == 7 ? (uint8)MarbleGold : Stone(x * 3 + y * 5, z);
 						if (bDoor && z < 5) { T = 0; }
 						else if (bDoor && z == 5) { T = HaloGold; }
-						else if (!bDoor && z >= 3 && z < 6 && A < 7.f) { T = WindowLit; }
+						else if (!bDoor && z >= 3 && z < 6 && A < 7.f && !(Dx > 0.f && FMath::Abs(Dy) < 4.5f)) { T = WindowLit; }
 						Set(x, y, z, T);
 					}
 				}
-				P.Lights.Add(FVector3f(D.Xc, 0.f, 5.5f));
+				P.Lights.Add(FVector3f(D.Xc, 0.f, 4.2f));   // (non troppo vicina alla volta: la luce radente la faceva sembrare di pelle)
 			}
 
 			void Furnish()
 			{
 				using namespace EyeBase;
-				const float Rin = D.Rc - 1.3f;
-				// attorno al muro della cella, a giro: quel che entra entra (Prop controlla)
+				// attorno al muro della cella, a giro, girati verso il centro; il dietro sta appena davanti al muro scolpito (VT_CellaDentro)
+				const float Rin = D.Rc - 2.1f;
 				auto Wall = [&](uint8 Kind, float Deg)
 				{
 					const FVector3f E = PropSize(Kind);
-					const float Q = FMath::RoundToFloat(Deg / 90.f) * 90.f;   // girati a quarti, col dietro al muro
-					for (float In = 0.1f; In < 2.6f; In += 0.25f)
-					{
-						const float T = FMath::DegreesToRadians(Deg), L = Rin - E.X - In;
-						if (Prop(Kind, D.Xc + L * FMath::Cos(T), L * FMath::Sin(T), 0, FRotator::NormalizeAxis(Q + 180.f))) { return; }
-					}
+					const float T = FMath::DegreesToRadians(Deg), Yaw = FRotator::NormalizeAxis(Deg + 180.f);
+					for (float In = 0.05f; In < 1.2f; In += 0.15f) { const float L = FMath::Sqrt(FMath::Max(0.f, Rin * Rin - E.Y * E.Y)) - E.X - In; if (Prop(Kind, D.Xc + L * FMath::Cos(T), L * FMath::Sin(T), 0, Yaw)) { return; } }
 				};
-				Wall(Rack, 90.f); Wall(MedBed, 180.f); Wall(Rack, -90.f); Wall(Bunk, 135.f); Wall(Bunk, 225.f); Wall(Cabinet, 60.f); Wall(Locker, -60.f);
+				if (D.Rc > 6.f) { Prop(MedBed, D.Xc - (D.Rc > 8.f ? 0.f : 0.3f), 0.f, 0, 0.f); }   // l'altare che risana, in mezzo
+				Wall(Rack, 90.f); Wall(Rack, -90.f);
+				for (const float A : { 180.f, 135.f, -135.f }) { Wall(Sleep, A); }
+				if (D.Rc > 8.f) { for (const float A : { 157.5f, -157.5f, 112.5f, -112.5f }) { Wall(Sleep, A); } }
+				Wall(Sleep, 45.f); Wall(Sleep, -45.f);
 				// la piazza: panche ai piedi della cella, casse sotto la scala
 				Prop(Crates, D.Xt + 1.5f, 0.f, 0, 0.f);
 				for (int32 S : { -1, 1 }) { Prop(EyeBase::Sofa, 0.f, S * (D.R - 1.f), 0, S > 0 ? -90.f : 90.f); }

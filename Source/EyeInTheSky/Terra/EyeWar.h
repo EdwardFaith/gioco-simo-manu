@@ -215,6 +215,8 @@ public:
 	void ServerBarracksBlast(const FVector& Center, float Radius, float Damage);
 	/** (Claude di Manu, per Simo) Dove sta il cuore della caserma del punto (piedi, mondo): per ora il centro. */
 	FVector HeartFeet(int32 Point) const;
+	/** (costruzioni) Se il cuore sta sopra la testa (l'aureola): questi piedi sono nella sala, sotto di lui? */
+	bool UnderHeart(int32 Point, const FVector& Feet) const;
 	/** (Claude delle costruzioni) I cubetti invisibili del cuore, che prendono i colpi (Terra/EyeBaseHeart.cpp). nullptr: via. */
 	void SetHeart(int32 Point, UEyeBlockMesh* M, UEyeBlockMesh* In1 = nullptr, UEyeBlockMesh* In2 = nullptr);
 	/** (Claude di Manu) cosa deve fare adesso chi attacca la citta' dove sta (Terra/EyeSiegeGuide.cpp). Falso = niente assalto qui. */
@@ -252,6 +254,10 @@ public:
 	float JobHalf(int32 Point) const;
 	FString JobName(int32 Point) const;
 	void BlastCores(const FVector& Center, float Radius);
+	/** (costruzioni) Un colpo sulla pelle di uno scudo: lo fa vedere li' e ritorna il colore della fazione (Terra/EyeShieldLook.h). */
+	static FLinearColor DomeTouched(const UObject* Ctx, const FVector& At);
+	/** (costruzioni) IL SABOTAGGIO (Terra/EyeSabotage.h): sul server, uno pianta o toglie una carica. */
+	void ServerSabotage(class AEyeSurvivor* P, int32 Id, const FVector& At, const FVector& N, bool bPlant);
 	int32 DebugFlag(int32 Point) const { const FBarracksVis* V = BarracksVis.Find(Point); return V && V->Pole ? V->FlagSide : -1; }
 	void DebugSetOwner(int32 Point, int32 Side);
 	void BlastTrench(const FVector& Center, float Radius);
@@ -537,6 +543,13 @@ private:
 	TMap<int32, float> HeartHPF;
 	/** Lo scudo cade (Why: l'annuncio, se c'e'). Vero se era acceso. */
 	bool DropShield(FEyeNetConquest& S, int32 Point, int32 BySide, const TCHAR* Why);
+	// (costruzioni) il sabotaggio dei generatori (Terra/EyeSabotage.cpp)
+	TMap<int32, TWeakObjectPtr<class UEyeCharge>> Charges;
+	float SabHold = 0.f;
+	void UpdateSabotage(float Dt, AEyeSurvivor* Me);
+	void ServerTickSabotage(float Dt);
+	void AskSabotage(AEyeSurvivor* Me, int32 Id, const FVector& At, const FVector& N, bool bPlant);
+	void SabotageTest(float Dt, AEyeSurvivor* Me);   // -EyeSabotaggioTest
 	void GiantsBreakShields(FEyeNetConquest& S);
 	void DamageHeart(FEyeNetConquest& S, int32 Point, float Damage, int32 BySide);
 	/** (Claude di Manu) LA CONTRAEREA: la sua vita vera (danno) e i colpi. */

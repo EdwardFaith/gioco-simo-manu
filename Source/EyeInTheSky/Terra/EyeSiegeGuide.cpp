@@ -126,7 +126,7 @@ void AEyeWar::UpdateSiegeLights(AEyeSurvivor* Me)
 	for (int32 i = 0; i < SiegeBeams.Num(); ++i)
 	{
 		UStaticMeshComponent* B = SiegeBeams[i];
-		const bool bShow = bOn && V.Aims.IsValidIndex(i);
+		const bool bShow = bOn && V.Aims.IsValidIndex(i) && V.Aims[i].Point >= 0;   // (costruzioni) sul generatore niente colonna di luce: ci passava in mezzo
 		if (B->IsVisible() != bShow) { B->SetVisibility(bShow); }
 		if (!bShow) { continue; }
 		const FEyeSiegeView::FAim& A = V.Aims[i];
@@ -202,7 +202,7 @@ bool AEyeTerraHUD::DrawSiegeGuide(AEyeSurvivor* P)
 			if (bCore)
 			{
 				Text(TEXT("A  LO SCUDO FERMA NAVI E MEZZI: VACCI A PIEDI"), X + 46.f * U, Y + 30.f * U, Near.Dist < 6000.f ? GGreen : GBone, 0.5f * U);
-				Text(FString::Printf(TEXT("B  SPARA AL NUCLEO: REGGE AL %d%%"), Near.HP), X + 46.f * U, Y + 53.f * U, GBone, 0.5f * U);
+				Text(TEXT("B  TIENI [F] SUL GENERATORE: PIANTA LA CARICA E DIFENDILA"), X + 46.f * U, Y + 53.f * U, GBone, 0.5f * U);
 			}
 			else { Text(Near.bShield ? TEXT("A  LO SCUDO FERMA SOLO I COLPI: PASSACI A PIEDI") : TEXT("A  NIENTE SCUDO: SI PUO' COLPIRE ANCHE DA FUORI"), X + 46.f * U, Y + 30.f * U, bIn ? GGreen : GBone, 0.5f * U); }
 			if (bCore) {}

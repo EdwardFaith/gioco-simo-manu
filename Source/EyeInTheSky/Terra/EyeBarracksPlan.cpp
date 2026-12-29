@@ -31,10 +31,10 @@ namespace EyeBase
 
 		const TCHAR* const GPropNames[NumProps] = { TEXT("Branda"), TEXT("Armadio"), TEXT("Tavolo"), TEXT("Rastrelliera"), TEXT("Scaffale"), TEXT("Mappa"),
 			TEXT("Console"), TEXT("Scrivania"), TEXT("Trono"), TEXT("Lettino"), TEXT("Medicine"), TEXT("Cucina"), TEXT("Barile"), TEXT("Casse"),
-			TEXT("Stendardo"), TEXT("Lampadario"), TEXT("Lampada"), TEXT("Idolo"), TEXT("Divano") };
+			TEXT("Stendardo"), TEXT("Lampadario"), TEXT("Lampada"), TEXT("Idolo"), TEXT("Divano"), TEXT("Giaciglio") };
 		const FVector3f GPropSizes[NumProps] = { { 2.1f, 1.05f, 3.6f }, { 0.6f, 1.0f, 3.8f }, { 1.7f, 2.4f, 1.7f }, { 0.5f, 1.5f, 3.4f }, { 0.5f, 1.6f, 4.2f }, { 1.9f, 2.5f, 2.2f },
 			{ 0.8f, 1.5f, 3.2f }, { 1.0f, 2.0f, 1.8f }, { 0.9f, 0.9f, 4.0f }, { 2.1f, 0.9f, 1.8f }, { 0.5f, 1.1f, 3.8f }, { 0.8f, 2.4f, 3.6f }, { 0.6f, 0.6f, 1.9f }, { 1.2f, 1.2f, 2.4f },
-			{ 0.2f, 1.0f, 5.f }, { 2.2f, 2.2f, 2.6f }, { 0.4f, 0.4f, 3.8f }, { 1.4f, 1.4f, 5.5f }, { 0.9f, 1.9f, 1.8f } };
+			{ 0.2f, 1.0f, 5.f }, { 2.2f, 2.2f, 2.6f }, { 0.4f, 0.4f, 3.8f }, { 1.4f, 1.4f, 5.5f }, { 0.9f, 1.9f, 1.8f }, { 0.95f, 1.1f, 4.5f } };
 
 		/** Le misure dello scheletro. */
 		struct FDim

@@ -167,8 +167,10 @@ void AEyeWar::UpdateFurnish(float Dt, AEyeSurvivor* Me)
 	{
 		if (FurnishISM.Contains(It.Key)) { continue; }
 		static const TCHAR* Letter[4] = { TEXT("R"), TEXT("O"), TEXT("V"), TEXT("P") };
-		const FString N = FString::Printf(TEXT("SM_ARR_%s_%s"), Letter[It.Key / 32], EyeBase::PropName(It.Key % 32));
-		UStaticMesh* SM = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/%s.%s"), *N, *N));
+		// (costruzioni) prima i mobili scolpiti della fazione (SM_MOB_*); dove non ci sono, quelli a cubetti
+		FString N = FString::Printf(TEXT("SM_MOB_%s_%s"), Letter[It.Key / 32], EyeBase::PropName(It.Key % 32));
+		UStaticMesh* SM = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/%s.%s"), *N, *N), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!SM) { N = FString::Printf(TEXT("SM_ARR_%s_%s"), Letter[It.Key / 32], EyeBase::PropName(It.Key % 32)); SM = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Modelli/%s.%s"), *N, *N)); }
 		if (!SM) { UE_LOG(LogTemp, Warning, TEXT("EyeBarracks: manca il mobile %s"), *N); }
 		UInstancedStaticMeshComponent* C = nullptr;
 		if (SM)

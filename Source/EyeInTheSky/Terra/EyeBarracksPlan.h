@@ -26,7 +26,9 @@ namespace EyeBase
 	enum EProp : uint8
 	{
 		Bunk = 0, Locker, Table, Rack, Shelf, MapTable, Console, Desk, Throne, MedBed, Cabinet, Kitchen, Barrel, Crates, Banner,
-		Chandelier, LampPost, Idol, Sofa, NumProps
+		Chandelier, LampPost, Idol, Sofa,
+		Sleep,   // (costruzioni) dove dorme chi sta in caserma, in piedi contro il muro: culla di ricarica, nicchia, alveare (SM_MOB_*, Tools/mobili_blender.py)
+		NumProps
 	};
 	EYEINTHESKY_API const TCHAR* PropName(uint8 Kind);
 	/** Mezza larghezza (x, y) e altezza del mobile, in voxel. */
