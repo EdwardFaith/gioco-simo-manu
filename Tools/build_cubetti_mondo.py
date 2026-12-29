@@ -71,7 +71,7 @@ float forte = max(C.r, max(C.g, C.b));
 if (LI > 0.5 && LI < 1.5 && VERO > 0.5)
 {   // quello che fa luce e' vetro SCURO: di giorno si vede la luce che esce, non una vernice rosa o beige (le cose vive e i cristalli restano come sono)
     int pt = (int)round(PAT); float ac = saturate(max(E.r, max(E.g, E.b)) * 2.0);
-    return C * min(1.0, 0.70 / max(forte, 0.001)) * R.w * lerp(1.0, pt == 12 || pt == 14 ? 1.0 : (pt == 9 ? 0.12 : 0.10), ac);
+    return C * min(1.0, 0.70 / max(forte, 0.001)) * R.w * lerp(1.0, pt == 12 && E.g > 3.0 * max(E.r, E.b) ? 0.16 : (pt == 12 || pt == 14 ? 1.0 : (pt == 9 ? 0.12 : 0.10)), pt == 12 ? saturate(ac * 8.0) : ac);   // le uova: gelatina scura, la luce viene da dentro
 }
 float tono = LI > 1.5 ? 1.0 : (LI > 0.5 ? 0.985 + 0.03 * Q.z : 0.86 + 0.28 * Q.z), fondo = LI > 1.5 ? 1.04 : (LI > 0.5 ? 0.97 : 0.50);
 C *= clamp(0.12 / max(forte, 0.001), 1.0, 2.4);   // un colore scurissimo si legge nero: si alza, la tinta resta
@@ -82,6 +82,13 @@ ACCESO = """
 if (LI > 0.5 && LI < 1.5 && VERO > 0.5)
 {   // le lampade: un pannello vero, col telaio scuro attorno, il vetro rigato e la luce piu' forte in mezzo (prima erano quadrati bianchi piatti)
     int pat = (int)round(PAT);
+    if (pat == 12 && E.g > 3.0 * max(E.r, E.b) && E.g > 0.02)
+    {   // LE UOVA DEI FNORD (EggGlow): un grappolo. Gelatina scura, e dentro le uova accese una accanto all'altra col tuorlo piu' chiaro: era un verde smeraldo pieno, di plastica
+        float3 uq = P / 10.5 + 0.9 * sin(P.yzx / 31.0 + 1.1) + 0.35 * sin(P.zxy / 13.0); float ub = abs(sin(uq.x) * sin(uq.y) * sin(uq.z)), uf = saturate(length(fwidth(uq)) * 0.55 - 0.15);
+        float uovo = smoothstep(0.10, 0.62, ub), tuorlo = smoothstep(0.62, 0.95, ub), batte = 0.80 + 0.20 * sin(T * 1.3 + P.x * 0.011 + P.y * 0.013 + P.z * 0.017), bn = 1.0 - saturate((AR.g / 0.93 - 0.030) / 0.070);
+        float3 uc = lerp(float3(0.05, 0.20, 0.03) * 0.10 + float3(0.10, 0.62, 0.07) * uovo * 0.30 + float3(0.55, 1.0, 0.22) * tuorlo * 0.42, float3(0.09, 0.40, 0.06) * 0.24, uf);
+        return uc * batte * lerp(0.80, 1.5, bn);
+    }
     if (pat == 12 && K < 0.5)
     {   // LA PELLE CHE BRILLA (il suolo di Gran Banda, funghi, meduse): non tutta uguale e piatta, ma vene e pori accesi su una pelle scura, e la luce ci scorre dentro
         float3 vp = P / 92.0; vp += 0.62 * sin(vp.yzx * 1.7 + 1.3) + 0.33 * sin(vp.zxy * 3.1 + 0.7); float vr = abs(sin(vp.x) + sin(vp.y) + sin(vp.z)), vf = saturate(fwidth(vr) * 1.2), vena = lerp(1.0 - smoothstep(0.05, 0.34, vr), 0.22, vf); float3 vq = P / 21.0 + 2.0 * sin(P.zxy / 47.0); vena = max(vena, (1.0 - vf) * smoothstep(2.25, 2.75, sin(vq.x) + sin(vq.y) + sin(vq.z)) * 0.8);
