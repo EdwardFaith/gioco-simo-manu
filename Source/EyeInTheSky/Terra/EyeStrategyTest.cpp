@@ -78,7 +78,7 @@ void AEyeWar::StrategyTest(float Dt, AEyeSurvivor* Me)
 		EyeFrontline::PalaceGate(this, F, Have, Need);   // (prima: gli argomenti di Say si calcolano dall'ultimo)
 		Say(EyeFrontline::PalaceGate(this, F, Have, Need) == EyeFrontline::GateBarracks && !EyeFrontline::CanTake(this, Palace, F), FString::Printf(TEXT("il palazzo e' chiuso: servono %d caserme su %d, ne abbiamo %d"), Need, G->Num - 1, Have));
 		Start = Holdings(this, F, true);
-		Say(Start.Planets == 1 && !Start.bRaided && FMath::RoundToInt(GetMaxCP()) == Start.MaxPoints(true) && FMath::RoundToInt(CP) == Start.Grant() && FMath::Abs(NextGrant(this) + S.Clock - GrantEvery) < 1.f, FString::Printf(TEXT("all'inizio: %s"), *Tell(Start)));
+		Say(Start.Planets == 1 && !Start.bRaided && FMath::RoundToInt(GetMaxCP()) == Start.MaxPoints(true) && FMath::RoundToInt(CP) == Start.Grant() && FMath::Abs(NextGrant(this) + S.Clock - GrantEvery) < 1.f, FString::Printf(TEXT("all'inizio: %s (punti %.1f su %.1f, prossimi fra %.1f, orologio %.1f)"), *Tell(Start), CP, GetMaxCP(), NextGrant(this), S.Clock));
 		Me->Teleport(L->Cities[Home].CoreFeet() + (L->Cities[Home].Center() - L->Cities[Home].CoreFeet()).GetSafeNormal2D() * 2600.f + FVector(0.f, 0.f, 200.f));
 		Next();
 		break;
@@ -116,8 +116,12 @@ void AEyeWar::StrategyTest(float Dt, AEyeSurvivor* Me)
 	}
 	case 3:
 		if (FMath::FloorToInt(ST) != FMath::FloorToInt(ST - Dt)) { Hd->ClearFoes(L->Cities[City].CoreFeet(), 6000.f, F); }
-		if (CityShield(this, City) || ST > 60.f)
+	{
+		static float Up = 0.f;   // le cupole si rileggono una volta a fotogramma: si guarda un attimo dopo
+		Up = CityShield(this, City) ? Up + Dt : 0.f;
+		if (Up > 0.3f || ST > 60.f)
 		{
+			Up = 0.f;
 			Say(CityShield(this, City), FString::Printf(TEXT("il nucleo si finisce da solo in %.0f s (nella prova dieci volte piu' in fretta) e lo scudo si alza"), ST));
 			// l'altra fazione: col nostro nucleo in piedi il palazzo non si prende
 			for (int32 i = 1; i < G->Num; ++i) { SetPointOwner(S, G->First + i, R); }
@@ -135,6 +139,7 @@ void AEyeWar::StrategyTest(float Dt, AEyeSurvivor* Me)
 			Next();
 		}
 		break;
+	}
 	case 4:   // i pianeti: piu' ne hai, piu' chiami
 	{
 		int32 Given = 0;

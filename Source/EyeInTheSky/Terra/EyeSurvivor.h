@@ -380,6 +380,10 @@ public:
 	void SelectPower(int32 P);
 	/** 4 POTERI EQUIPAGGIATI (Claude di Simo): solo questi vanno nella ruota, sul tastierino 1-4 e con T / rotella. */
 	static constexpr int32 NumEquip = 4;
+	/** (Claude di Manu) LA CAMPAGNA (Terra/EyeStory.cpp): quello che questo corpo ha (il braccio col fuoco, o ancora niente), il lancio veloce con G, il fucile appoggiato nel mondo. */
+	void StoryKit(bool bArm);
+	void StoryCast();
+	USceneComponent* StoryRifle(AActor* On, const FTransform& Where);
 	int32 GetEquipped(int32 Slot) const { return Equipped[FMath::Clamp(Slot, 0, NumEquip - 1)]; }
 	int32 EquipSlotOf(int32 Pw) const;   // -1 se non e' equipaggiato
 	bool IsEquipped(int32 Pw) const { return EquipSlotOf(Pw) >= 0; }

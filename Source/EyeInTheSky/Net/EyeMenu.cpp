@@ -176,6 +176,17 @@ void SEyeMenu::Construct(const FArguments& InArgs)
 	}
 	ShowPage(bPause ? EPage::Pause : EPage::Main);
 	if (!bPause && FParse::Param(FCommandLine::Get(), TEXT("EyeMenuNuova"))) { ShowPage(EPage::NewGame); }   // (Claude di Manu) prova: la pagina NUOVA PARTITA
+	if (!bPause && FParse::Param(FCommandLine::Get(), TEXT("EyeMenuCampagna")))   // (Claude di Manu) prova: il menu, poi NUOVA CAMPAGNA come col clic, con una foto ogni 6 secondi
+	{
+		TWeakPtr<SEyeMenu> Weak = StaticCastSharedRef<SEyeMenu>(AsShared());
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Weak, N = 0](float) mutable
+		{
+			TSharedPtr<SEyeMenu> M = Weak.Pin();
+			if (N == 1 && M) { ResetProgress(M->Owner.Get()); SetSetting(TEXT("CampFaction"), 0); M->UseFaction(false); SetSetting(TEXT("IntroPending"), 0); M->Resume(); }
+			FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("EyeMenuCampagna%02d.png"), N), true, false);
+			return ++N < 14;
+		}), 6.f);
+	}
 	static const bool bHelmTest = FParse::Param(FCommandLine::Get(), TEXT("EyeHelmTest"));
 	if (bHelmTest && bPause) { ShowPage(EPage::Controls); }
 	int32 KeysTab = -1;   // -EyeKeysTab=N: la pausa si apre sui COMANDI, alla scheda N (per le foto)
@@ -533,7 +544,8 @@ void SEyeMenu::ShowPage(EPage P)
 		}
 		else
 		{
-			Add(Button(LOCTEXT("New0", "NUOVA CAMPAGNA"), [this]() { SetSetting(TEXT("CampFaction"), 0); UseFaction(false); ShowPage(EPage::NewGame); }));
+			// (Claude di Manu) da soli non si sceglie niente: ne' classe ne' personaggio, ci si sveglia sottoterra
+			Add(Button(LOCTEXT("New0", "NUOVA CAMPAGNA"), [this]() { SetSetting(TEXT("CampFaction"), 0); UseFaction(false); EyeTraining::Forget(); SetSetting(TEXT("IntroPending"), 0); Resume(); }));
 		}
 		Add(Button(LOCTEXT("MultiM", "COOPERATIVA"), [this]() { ShowPage(EPage::Multi); }));
 		Add(Button(LOCTEXT("LookM", "PERSONAGGIO"), [this]() { OpenLook(EPage::Look); }));
@@ -656,8 +668,8 @@ void SEyeMenu::ShowPage(EPage P)
 	case EPage::ConfirmNew:
 		Heading(LOCTEXT("ConfH", "NUOVA PARTITA: SI RICOMINCIA DA CAPO"));
 		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 16)[SNew(STextBlock).AutoWrapText(true).Font(Font(16, false)).ColorAndOpacity(Ink)
-			.Text(LOCTEXT("ConfT", "Si cancellano le missioni fatte, i punti della fazione, le armi scelte e la guerra galattica. Il diario di bordo e le opzioni restano. Poi scegli di nuovo il personaggio."))];
-		Add(Button(LOCTEXT("ConfY", "SI', RICOMINCIA"), [this, PC]() { ResetProgress(PC.Get()); SetSetting(TEXT("CampFaction"), 0); UseFaction(false); ShowPage(EPage::NewGame); }));
+			.Text(LOCTEXT("ConfT", "Si cancellano le missioni fatte, i punti della fazione, le armi scelte e la guerra galattica. Il diario di bordo e le opzioni restano. Ti risvegli da capo, sottoterra."))];
+		Add(Button(LOCTEXT("ConfY", "SI', RICOMINCIA"), [this, PC]() { ResetProgress(PC.Get()); SetSetting(TEXT("CampFaction"), 0); UseFaction(false); SetSetting(TEXT("IntroPending"), 0); Resume(); }));
 		Add(Button(LOCTEXT("ConfN", "NO, TORNA INDIETRO"), [this]() { ShowPage(EPage::Campaign); }, false));
 		break;
 

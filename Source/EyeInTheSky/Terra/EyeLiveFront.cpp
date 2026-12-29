@@ -7,6 +7,7 @@
 #include "Terra/EyeCitizens.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeFrontline.h"
+#include "Terra/EyeStory.h"
 #include "Terra/EyeMates.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeReward.h"
@@ -112,7 +113,7 @@ void EyeLiveFront::Tell(const UObject* Ctx, EEvent What, const FString& Name)
 {
 	FState& S = State(Ctx);
 	const UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
-	if (!W) { return; }
+	if (!W || EyeStory::Active()) { return; }   // (Claude di Manu) in campagna no
 	const double Now = W->GetTimeSeconds();
 	// la stessa notizia non si ripete subito; i posti presi e persi si' (sono posti diversi)
 	const bool bPlace = What == Taken || What == Lost || What == City || What == Monster;
@@ -177,7 +178,7 @@ namespace { void Test(AEyeSurvivor* Me, float Dt); }
 
 void EyeLiveFront::Tick(AEyeSurvivor* Me, float Dt)
 {
-	if (!Me || Me->IsRemoteCopy()) { return; }
+	if (!Me || Me->IsRemoteCopy() || EyeStory::Active()) { return; }   // (Claude di Manu) in campagna no
 	static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("EyeFronteTest"));
 	FState& S = State(Me);
 	for (float* T : { &S.LineT, &S.Quiet, &S.ShotT }) { *T = FMath::Max(0.f, *T - Dt); }
@@ -498,6 +499,7 @@ void AEyeWar::UpdateFlag(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* Me)
 // ----------------------------------------------------------------------
 void AEyeTerraHUD::DrawLiveFront(AEyeSurvivor* P)
 {
+	if (EyeStory::Active()) { return; }   // (Claude di Manu) in campagna no
 	FState& S = State(P);
 	for (const TPair<TWeakObjectPtr<AEyeTerraEnemy>, float>& It : S.Cry)
 	{

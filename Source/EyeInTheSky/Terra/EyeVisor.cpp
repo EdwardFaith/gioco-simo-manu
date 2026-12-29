@@ -5,6 +5,7 @@
 // fazione (P) e i 4 poteri. Tenendo ALT GR tornano i nomi, i tasti, i denti e lo zaino.
 // Prova: -EyeVisoreTest (foto Visore_1..4 della fazione di -EyeFaction=).
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeStory.h"
 #include "Terra/EyeArt.h"
 #include "Terra/EyeArsenal.h"
 #include "Terra/EyeGiant.h"
@@ -151,7 +152,7 @@ void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 		Small(EyeArt::Heart, 38.f * U, SH - 85.f * U, 1.5f, Life);
 		Small(EyeArt::Bolt, 38.f * U, SH - 56.f * U, 1.f, Power);
 		if (P->GetShieldTime() > 0.f) { I.Soft(FVector2D(X0, SH - 104.f * U), FVector2D(X0 + 16.f * Step, SH - 104.f * U), Shield, 4.f * U); }
-		Count(EyeArt::Medkit, 38.f * U, SH - 24.f * U, Meds);
+		if (!EyeStory::Active()) { Count(EyeArt::Medkit, 38.f * U, SH - 24.f * U, Meds); }   // (Claude di Manu) in campagna ti ricuce B-E-P-E
 	}
 	if (bNames)
 	{
@@ -165,7 +166,9 @@ void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 	{
 		// -------------------------------------------------------------- l'arma e i colpi
 		const int32 Mag = FMath::Clamp(G.Mag, 1, 30), Full = FMath::CeilToInt(Ammo01 * Mag - 0.001f);
-		if (F == 0)
+		const bool bNoGun = EyeStory::Bare() || EyeStory::HandOnly();   // (Claude di Manu) la campagna: non hai ancora un fucile
+		if (bNoGun) {}
+		else if (F == 0)
 		{
 			const float Step = FMath::Min(22.f * U, 420.f * U / Mag), X0 = SW - 545.f * U, W = FMath::Max(3.f * U, Step - 4.f * U), Y = SH - 72.f * U, H = 26.f * U;
 			for (int32 k = 0; k < Mag && !G.bMelee; ++k)
@@ -177,7 +180,7 @@ void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 			}
 			GunIcon(FVector2D(SW - 66.f * U, SH - 82.f * U), 3.4f * U);
 			Say.Add({ Shots, X0, SH - 60.f * U, 0.95f, G.Ammo == 0 ? Shot : White, 0 });
-			Count(EyeArt::Grenade, SW - 330.f * U, SH - 40.f * U, P->GetGrenades());
+			if (!EyeStory::Active()) { Count(EyeArt::Grenade, SW - 330.f * U, SH - 40.f * U, P->GetGrenades()); }
 		}
 		else if (F == 1)
 		{
@@ -206,7 +209,7 @@ void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 		static FString LastGun;
 		static float GunAt = -10.f;
 		if (LastGun != G.Name) { LastGun = G.Name; GunAt = Now; }
-		if (bNames || (Now - GunAt < 2.f && Now >= GunAt)) { Say.Add({ G.Name.ToUpper(), SW - 34.f * U, SH - (F == 0 ? 150.f : 212.f) * U, 0.5f, White, 2 }); }
+		if (!bNoGun && (bNames || (Now - GunAt < 2.f && Now >= GunAt))) { Say.Add({ G.Name.ToUpper(), SW - 34.f * U, SH - (F == 0 ? 150.f : 212.f) * U, 0.5f, White, 2 }); }
 
 		// -------------------------------------------------------------- l'abilita' della fazione e i 4 poteri
 		if (!P->IsRiding())
@@ -229,23 +232,24 @@ void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 					Say.Add({ FString(bWar ? TEXT("Q") : TEXT("P")), float(Pt.X), Y + 40.f * U, 0.42f, White, 1 });   // il tasto sempre in vista
 					if (bNames) { Say.Add({ FString(W.Name), float(Pt.X), Y - 76.f * U, 0.34f, C, 1 }); Say.Add({ FString(FEyeClassWork::Gift(F, P->GetKind()).Name), float(Pg.X), Y + 38.f * U, 0.3f, C, 1 }); }
 				}
-				const bool bClass = P->GetKind() > 0;
+				const bool bClass = P->GetKind() > 0 || EyeStory::Active();   // (Claude di Manu) in campagna non hai abilita'
 				const float CD = P->GetAbilityCooldown();
 				const FVector2D At(X0, Y);
 				if (!bClass) EyeArt::Slot(I, F, At, R, U, P->GetAbilityTime() > 0.f ? 1 : CD > 0.f ? 2 : 0, 1.f - CD / FMath::Max(1.f, K.Cooldown), C);
 				if (!bClass) EyeArt::Glyph(I, EyeArt::SkillPath(F), At, 1.75f * U, CD > 0.f && P->GetAbilityTime() <= 0.f ? Grey : White, 2.2f * U);
 				const float Breath = F == 0 ? P->GetJetFuel() : F == 1 ? P->GetFloatFuel() : P->GetSwarmFuel();   // jetpack, ali, sciame
-				if (Breath < 0.999f)
+				if (Breath < 0.999f && !EyeStory::Active())
 				{
 					I.Soft(At + FVector2D(-R - 10.f * U, R), At + FVector2D(-R - 10.f * U, -R), Off, 6.f * U);
 					I.Soft(At + FVector2D(-R - 10.f * U, R), At + FVector2D(-R - 10.f * U, R - 2.f * R * Breath), C, 5.f * U);
 				}
 				if (bNames && !bClass) { Say.Add({ FString::Printf(TEXT("%s  %s"), bWar ? TEXT("Q") : TEXT("P"), K.Name), float(At.X), Y - 66.f * U, 0.34f, C, 1 }); }
 			}
-			for (int32 k = 0; k < AEyeSurvivor::NumEquip && !bWar; ++k)
+			for (int32 k = 0; k < EyeStory::Slots(AEyeSurvivor::NumEquip) && !bWar; ++k)
 			{
 				const int32 Pw = P->GetEquipped(k);
-				const FVector2D At(X0 + 16.f * U + (k + 1) * Gap, Y);
+				const FVector2D At(EyeStory::Active() ? SW * 0.5f : X0 + 16.f * U + (k + 1) * Gap, Y);
+				if (EyeStory::Active()) { Say.Add({ FString(TEXT("G")), float(At.X), Y + 40.f * U, 0.42f, White, 1 }); }
 				const bool bCan = P->CanAffordPower(Pw), bCur = Pw == P->GetPower();
 				const FLinearColor PC = EyeItems::PowerColor(Pw);
 				EyeArt::Slot(I, F, At, R, U, !bCan ? 2 : bCur ? 1 : 0, P->GetPowerEnergy() / FMath::Max(1.f, P->CastCost(Pw)), PC);

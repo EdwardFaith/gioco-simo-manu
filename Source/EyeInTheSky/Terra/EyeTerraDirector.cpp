@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeStory.h"   // (Claude di Manu) in campagna non sei di nessuno: SideOf
 #include "Terra/EyeDeathReplay.h"
 #include "Terra/EyeBlastFeel.h"
 #include "Terra/EyeCityShield.h"
@@ -1297,7 +1298,9 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 
 		// (Claude di Manu) LO SCUDO delle caserme: da fuori non entra niente, da dentro si spara fuori
 		FVector Skin;
-		if (AEyeWar::ShieldHit(this, A, End, Skin))
+		const int32 ShotBy = B.Faction >= 0 ? (int32)B.Faction : AEyeWar::ShotSide(B.Owner.Get());
+		TGuardValue<int32> ByWho(AEyeWar::BoomSide, ShotBy);   // torrette e mezzi della stessa fazione sparano attraverso la loro cupola
+		if (AEyeWar::ShieldHit(this, A, End, Skin, ShotBy))
 		{
 			if (FX) { FX->Sparks(Skin, -Dir, 6, FLinearColor(0.3f, 0.6f, 1.f), 700.f); FX->Flash(Skin, FLinearColor(0.3f, 0.6f, 1.f), 4.f, 400.f, 0.1f); }
 			if (B.Explode > 0.f && W && !B.bCosmetic) { W->Detonate(Skin - Dir * 40.f, B.Explode, B.Damage * 1.5f, B.Owner.Get()); }
@@ -1351,7 +1354,7 @@ void AEyeTerraDirector::UpdateBullets(float Dt, AEyeSurvivor* Player)
 			}
 		}
 		// Il giocatore di questo computer
-		if (Player && !Player->IsDead() && Player != B.Owner.Get() && (!B.bFriendly || bFactionTurret) && !bDone && !(B.Faction >= 0 && B.Faction == Player->GetFaction()))
+		if (Player && !Player->IsDead() && Player != B.Owner.Get() && (!B.bFriendly || bFactionTurret) && !bDone && !(B.Faction >= 0 && B.Faction == EyeStory::SideOf(Player)))
 		{
 			const FVector Chest = Player->GetActorLocation() + FVector(0, 0, 110);
 			const FVector Head = Player->GetEye();

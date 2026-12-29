@@ -5,6 +5,7 @@
 #include "GameFramework/Actor.h"
 #include "EyeStoryKit.generated.h"
 
+class AEyeBepe;
 class AEyeSurvivor;
 class AEyeTerraEnemy;
 class AEyeVoxelWorld;
@@ -34,7 +35,8 @@ private:
 
 namespace EyeStory
 {
-	enum class EScreen : uint8 { None, Black, Camera, Eyes };
+	enum class EScreen : uint8 { None, Black, Camera, Eyes, Talk };
+	constexpr int32 RifleSlot = 2;   // il solo fucile della campagna (AEyeSurvivor::Guns)
 	struct FLine { FString Who, Text; FLinearColor C = FLinearColor::White; float Sec = 4.f; };
 
 	struct FState
@@ -48,9 +50,17 @@ namespace EyeStory
 		int32 Top = 0;
 		bool bBuilt = false, bPost = false;
 		TWeakObjectPtr<AEyeStoryProps> Props;
-		TWeakObjectPtr<AEyeTerraEnemy> Nine;
-		TArray<TWeakObjectPtr<AEyeTerraEnemy>> Foes, Pals;
-		int32 Wave = 0, Hacked = 0;
+		TWeakObjectPtr<AEyeBepe> Bepe;
+		TWeakObjectPtr<AEyeTerraEnemy> Nine;   // la sentinella della pista
+		TArray<TWeakObjectPtr<AEyeTerraEnemy>> Foes, Pals, Rivals;
+		int32 Wave = 0;
+		float Hack = 0.f;
+		bool bAlarm = false;
+		// quello che hai: il braccio col fuoco (bHand), il fucile (bArmed). Nient'altro
+		bool bHand = false;
+		float Zoom = 0.f;   // l'obiettivo delle telecamere (0: quello di sempre)
+		float Quick = 0.f, Mend = 0.f, MendSay = 0.f;
+		bool bMend = false;
 		// lo schermo
 		EScreen Screen = EScreen::Black;
 		TArray<FString> Boot;
@@ -66,6 +76,7 @@ namespace EyeStory
 		FVector2D Move = FVector2D::ZeroVector, Look = FVector2D::ZeroVector;
 		bool bUse = false, bJump = false, bAny = false;
 		bool bLock = true, bThird = false, bMineUse = false, bPromptOn = false, bArmed = false, bGive = false;
+		bool bQuick = false, bThrust = false, bUseTest = false;   // solo la prova
 		uint8 Tapes = 0;   // le registrazioni ascoltate
 	};
 	extern FState S;
@@ -88,10 +99,10 @@ namespace EyeStory
 	void Snap(const TCHAR* Name);
 }
 
-/** Il capitolo 1 (Terra/EyeAwakening.cpp). */
+/** Il risveglio, fino alla navetta rubata (Terra/EyeAwakening.cpp). */
 namespace EyeAwakening
 {
-	enum EStep : int32 { Load = 0, Boot, Cams, Enter, Rise, Hall, Corridor, Mind, Square, Gun, Brood, Mother, Lift, Ride, Outside };
+	enum EStep : int32 { Load = 0, Boot, Cams, Enter, Rise, Meet, Stand, Bench, Pick, Door, Corridor, House, Square, Sarge, Brood, Mother, Offer, Duel, Lift, Ride, Outside, Pad, Hack, Board, Fly, Free };
 	bool FindPlace(const AEyeVoxelWorld* W, const FVector& Home);
 	bool Ready(const AEyeVoxelWorld* W);
 	void Build(AEyeSurvivor* P, AEyeVoxelWorld* W);
@@ -99,6 +110,7 @@ namespace EyeAwakening
 	bool Goal(FVector& Out);
 	void Panel(TArray<FString>& Out, float& Bar);
 	/** Da dove si riparte (morto, o ripreso il gioco). */
+	FVector Spot();
 	void Resume(AEyeSurvivor* P);
 	/** La prova: fa quello che farebbe chi gioca. */
 	void Play(AEyeSurvivor* P, AEyeVoxelWorld* W);

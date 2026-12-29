@@ -386,6 +386,8 @@ def mano_sinistra():
     for q in o.values():      # via la colata accesa: qui dentro non c'e' piu' nessun fuoco, solo un filo di luce fredda
         for c, d in zip(q.c, q.d): on = d[:, 0] > 0.05; c[on] = V(0.22, 0.70, 0.90); d[on, 0] = 0.35
     for k in range(3): cuscino(p, CERA, (-1.4 + k * 1.7, 0, -3.35), (0.55, 4.6, 0.35), rot(0, 10), exp=3)
+    # il lato che si vede col palmo in su: le stesse lamiere arancioni del braccio che B-E-P-E ti monta, con in mezzo la fessura accesa
+    for a0, a1 in ((122, 171), (189, 238)): MC.lastra_arco(b, C.RUGGINE, -26.5, -16.2, 7.0, a0, a1, 0.9, OTTONE); MC.lastra_arco(b, C.RUGGINE, -15.0, -6.6, 6.3, a0 + 2, a1 - 2, 0.9, OTTONE)
     # l'avambraccio del Fonditore e' un cannone: in mano a lui copriva mezzo schermo. Snello, piu' fine verso il polso
     for q, r0, r1 in ((b, 0.58, 0.66), (o["Omero"], 0.60, 0.60)):
         for i in range(len(q.v)):

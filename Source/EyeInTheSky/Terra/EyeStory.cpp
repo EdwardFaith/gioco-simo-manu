@@ -1,16 +1,19 @@
-// EYE IN THE SKY - (Claude di Manu) LA CAMPAGNA A CAPITOLI (EyeStory.h): la tabella, i salvataggi, le frasi, lo schermo, i capitoli 2 e 3.
-// Il capitolo 1 sta in Terra/EyeAwakening.cpp.
+// EYE IN THE SKY - (Claude di Manu) LA CAMPAGNA (EyeStory.h): i salvataggi, i comandi, le frasi, lo schermo, B-E-P-E che ti segue.
+// Il percorso (dal risveglio alla navetta rubata) sta in Terra/EyeAwakening.cpp, i dialoghi in Terra/EyeTalk.cpp.
 #include "Terra/EyeStory.h"
 #include "Terra/EyeStoryKit.h"
+#include "Terra/EyeBepe.h"
+#include "Terra/EyeTalk.h"
 #include "Terra/EyeFrontline.h"
-#include "Terra/EyeReward.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraDirector.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeTerraGen.h"
+#include "Terra/EyeTerraItems.h"
 #include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeWingShip.h"
 #include "Core/EyeAssets.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
@@ -137,12 +140,8 @@ namespace EyeStory
 
 	namespace
 	{
-		constexpr int32 Built = 3;   // i capitoli gia' giocabili
-		struct FChapter { const TCHAR* Name; const TCHAR* What; };
-		const FChapter GChapters[8] = { { TEXT(""), TEXT("") },
-			{ TEXT("ACCENSIONE"), TEXT("SVEGLIATI") }, { TEXT("SOLDATO"), TEXT("COMBATTI PER L'OCCHIO") }, { TEXT("DISERTORE"), TEXT("TIENI QUELLO CHE HAI PRESO") }, { TEXT("IL NIDO"), TEXT("ENTRA NELLA MENTE DI UNA REGINA FNORD") },
-			{ TEXT("LA FLOTTA"), TEXT("PORTA LA GUERRA NELLO SPAZIO") }, { TEXT("GLI ARCHIVI"), TEXT("SCOPRI CHI HA COMINCIATO") }, { TEXT("LA PORTA"), TEXT("DOVE SONO ANDATI TUTTI") } };
 		const TCHAR* Section = TEXT("EyeInTheSky");
+		constexpr int32 Version = 2;   // i salvataggi della campagna di prima (con le classi) ricominciano dal risveglio
 
 		int32 Saved(const TCHAR* Key) { int32 V = 0; if (GConfig) { GConfig->GetInt(Section, Key, V, GGameUserSettingsIni); } return V; }
 		void Save(int32 Chapter, int32 Step)
@@ -151,262 +150,92 @@ namespace EyeStory
 			GConfig->SetInt(Section, TEXT("StoriaCapitolo"), Chapter, GGameUserSettingsIni);
 			GConfig->SetInt(Section, TEXT("StoriaPasso"), Step, GGameUserSettingsIni);
 			GConfig->SetInt(Section, TEXT("StoriaNastri"), S.Tapes, GGameUserSettingsIni);
+			GConfig->SetInt(Section, TEXT("StoriaNome"), EyeTalk::NameIndex(), GGameUserSettingsIni);
+			GConfig->SetInt(Section, TEXT("StoriaVersione"), Version, GGameUserSettingsIni);
 			GConfig->Flush(false, GGameUserSettingsIni);
 		}
 		int32 From() { static const int32 V = []() { int32 K = 0; FParse::Value(FCommandLine::Get(), TEXT("EyeStoriaDa="), K); return K; }(); return V; }
 
 		bool Single(const UObject* Ctx) { return !EyeNet::IsNet(Ctx) && !EyeFrontline::On(Ctx); }
-		/** Da dove si parte: 0 la storia non c'e' (partita vecchia, altra fazione, finita). */
-		int32 Wanted(const AEyeSurvivor* P, int32& Step)
+		/** Si gioca la storia? E da che passo. */
+		bool Wanted(const AEyeSurvivor* P, int32& Step)
 		{
 			Step = 0;
-			if (!Single(P) || P->GetFaction() != 0) { return 0; }
-			if (Test() || From() > 0) { Step = From() % 100; return FMath::Clamp(From() / 100, 1, Built); }
-			if (FParse::Param(FCommandLine::Get(), TEXT("nomenu"))) { return 0; }
-			const int32 Ch = Saved(TEXT("StoriaCapitolo"));
-			if (Ch == 0) { return Saved(TEXT("TutorialStep")) > 0 || Saved(TEXT("FactionPoints")) > 0 ? 0 : 1; }   // chi giocava gia' non viene spostato
-			Step = Saved(TEXT("StoriaPasso"));
-			S.Tapes = (uint8)Saved(TEXT("StoriaNastri"));
-			return Ch <= Built ? Ch : 0;
+			if (!Single(P) || P->GetFaction() != 0) { return false; }
+			if (Test() || From() > 0) { Step = From() % 100; return true; }
+			if (FParse::Param(FCommandLine::Get(), TEXT("nomenu"))) { return false; }
+			if (Saved(TEXT("StoriaCapitolo")) == 0) { return Saved(TEXT("TutorialStep")) <= 0 && Saved(TEXT("FactionPoints")) <= 0; }   // chi giocava gia' non viene spostato
+			if (Saved(TEXT("StoriaVersione")) == Version) { Step = Saved(TEXT("StoriaPasso")); S.Tapes = (uint8)Saved(TEXT("StoriaNastri")); EyeTalk::SetName(Saved(TEXT("StoriaNome"))); }
+			return true;
 		}
-
 		bool HeldF(const AEyeSurvivor* P)
 		{
 			const APlayerController* PC = Cast<APlayerController>(P->GetController());
 			return PC && PC->IsInputKeyDown(EKeys::F);
 		}
-
-		// ---- l'avamposto della campana, fuori dall'ascensore ----
-		constexpr int32 PostX = 286, PostR = 13, LineX = 214;
-		int32 PostZ = 0;   // il pavimento, in blocchi da C
-		FVector Ground(const AEyeVoxelWorld* W, float X, float Y) { FVector P = At(X, Y); P.Z = (W->GetGen().Sample(FMath::FloorToInt(P.X / VoxelSize), FMath::FloorToInt(P.Y / VoxelSize)).Height + 0.2) * VoxelSize; P.Z = FMath::Max(P.Z, (double)W->GroundNear(P, 260.f) + 4.0); return P; }
-		FVector Mast() { return At(PostX, 0.f, PostZ + 1.f); }
-		void Flag(AEyeVoxelWorld* W, uint8 T) { EyeNet::FApplyScope Here; for (int32 y = 1; y <= 6; ++y) for (int32 z = 11; z <= 14; ++z) { Put(W, PostX, y, PostZ + z, T); } }
-		void BuildPost(AEyeVoxelWorld* W)
-		{
-			EyeNet::FApplyScope Here;
-			FRandomStream R(77);
-			const FGenerator& G = W->GetGen();
-			PostZ = G.Sample(S.C.X + PostX, S.C.Y).Height - S.C.Z;
-			for (int32 x = -PostR; x <= PostR; ++x) for (int32 y = -PostR; y <= PostR; ++y)
-			{
-				const int32 X = PostX + x, H = G.Sample(S.C.X + X, S.C.Y + y).Height - S.C.Z, E = FMath::Max(FMath::Abs(x), FMath::Abs(y));
-				for (int32 z = FMath::Min(H, PostZ) - 1; z < PostZ; ++z) { Put(W, X, y, z, z == PostZ - 1 ? (R.FRand() < 0.75f ? (uint8)Concrete : (uint8)Rubble) : (uint8)Dirt); }
-				for (int32 z = PostZ; z < FMath::Max(H + 1, PostZ + 17); ++z) { Put(W, X, y, z, 0); }
-				// il muro rotto, col varco verso di noi e uno dietro
-				if (E == PostR && FMath::Abs(y) > 2) { const int32 Hw = 3 + R.RandRange(-2, 1); for (int32 z = 0; z < Hw; ++z) { const float Q = R.FRand(); Put(W, X, y, PostZ + z, Q < 0.5f ? (uint8)ScrapWall : (Q < 0.85f ? (uint8)ConcreteDark : (uint8)RustMetal)); } }
-				if (E == PostR - 2 && FMath::Abs(y) > 4 && (x + y) % 5 != 0) { Put(W, X, y, PostZ, Cloth); }
-			}
-			// la torre della campana: quattro gambe di marmo antico, la campana d'oro
-			for (int32 sx : { -1, 1 }) for (int32 sy : { -1, 1 }) { for (int32 z = 0; z < 13; ++z) { for (int32 k = 0; k < 2; ++k) { Put(W, PostX - 7 + sx * 3, sy * 3 - (k ? sy : 0), PostZ + z, z % 5 == 4 ? (uint8)MarbleGold : (uint8)MarbleOld); } } }
-			for (int32 x = -4; x <= 4; ++x) for (int32 y = -4; y <= 4; ++y) { if (R.FRand() < 0.93f) { Put(W, PostX - 7 + x, y, PostZ + 13, MarbleOld); } if (FMath::Max(FMath::Abs(x), FMath::Abs(y)) <= 2) { Put(W, PostX - 7 + x, y, PostZ + 14, MarbleGold); } }
-			for (int32 z = 7; z <= 12; ++z) { const float Ra = z >= 12 ? 0.8f : (z >= 9 ? 1.6f : 2.3f); for (int32 x = -2; x <= 2; ++x) for (int32 y = -2; y <= 2; ++y) { const float D = FVector2D(x, y).Size(); if (D <= Ra && (z >= 11 || D > Ra - 1.1f)) { Put(W, PostX - 7 + x, y, PostZ + z, HaloGold); } } }
-			// l'asta, coi colori di chi lo tiene oggi
-			for (int32 z = 0; z < 15; ++z) { Put(W, PostX, 0, PostZ + z, Steel); }
-			for (int32 x = -1; x <= 1; ++x) for (int32 y = -1; y <= 1; ++y) { if (x || y) { Put(W, PostX + x, y, PostZ, ConcreteDark); } }
-			for (int32 k = 0; k < 9; ++k) { const int32 x = R.RandRange(-PostR + 3, PostR - 3), y = (k % 2 ? 1 : -1) * R.RandRange(6, 10); Put(W, PostX + x, y, PostZ, Crate); if (k % 3 == 0) { Put(W, PostX + x, y, PostZ + 1, Crate); } }
-			// la nostra trincea: sacchi, un camminamento, un relitto
-			for (int32 y = -18; y <= 18; ++y)
-			{
-				if (FMath::Abs(y) <= 1) { continue; }
-				const int32 H = G.Sample(S.C.X + LineX, S.C.Y + y).Height - S.C.Z;
-				for (int32 x = -2; x <= 1; ++x) { const int32 Hh = G.Sample(S.C.X + LineX + x, S.C.Y + y).Height - S.C.Z; for (int32 z = FMath::Min(H, Hh) - 2; z < Hh + 3; ++z) { Put(W, LineX + x, y, z, z < H - 2 ? (uint8)Dirt : (uint8)0); } }
-				for (int32 z = 0; z < 2; ++z) { if ((y + z) % 6 != 0) { Put(W, LineX + 2, y, G.Sample(S.C.X + LineX + 2, S.C.Y + y).Height - S.C.Z + z, Cloth); } }
-			}
-			Flag(W, HaloGold);
-			S.bPost = true;
-			UE_LOG(LogTemp, Display, TEXT("EyeStoria: l'avamposto della campana a quota %d"), PostZ + S.C.Z);
-		}
-
-		// ---- i soldati dei capitoli 2 e 3 ----
-		float SpawnT = 0.f;
-		int32 Killed = 0;
-		void Foes(AEyeSurvivor* P, AEyeVoxelWorld* W, int32 Num, float X, bool bRush)
-		{
-			for (int32 k = 0; k < Num; ++k)
-			{
-				const float Y = (k % 2 ? 1.f : -1.f) * (2.f + 2.6f * k);
-				if (AEyeTerraEnemy* E = Spawn(P, EEyeEnemyKind::Bandit, Ground(W, X + FMath::FRandRange(-3.f, 3.f), Y), 1)) { E->SetPost(bRush ? Mast() + FVector(0.f, Y * 20.f, 0.f) : Ground(W, X - 9.f, Y), 180.f, false, bRush); S.Foes.Add(E); }
-			}
-		}
-		void Friends(AEyeSurvivor* P, AEyeVoxelWorld* W, int32 Num, float X, float To)
-		{
-			for (int32 k = 0; k < Num; ++k)
-			{
-				const float Y = (k % 2 ? 1.f : -1.f) * (3.f + 2.4f * k);
-				if (AEyeTerraEnemy* E = Spawn(P, EEyeEnemyKind::Bandit, Ground(W, X, Y), 0)) { E->SetPost(Ground(W, To, Y), 0.f, false, true); S.Pals.Add(E); }
-			}
-		}
 		void Sound(const AEyeSurvivor* P, const TCHAR* N, float V = 1.f, float Pt = 1.f) { if (UEyeSfx* Sfx = UEyeSfx::Get(P)) { Sfx->Play2D(N, V, Pt); } }
 
-		enum EWar : int32 { March = 0, Fight, Take, Bell };
-		enum EDesert : int32 { Order = 0, Minds, Node, Keep, Free };
+		int32 WantSt = 0;
+		FVector DeadAt = FVector::ZeroVector;
 
-		void War(AEyeSurvivor* P, AEyeVoxelWorld* W, float Dt)
-		{
-			const FVector Me = P->GetActorLocation();
-			const float X = Me.X / VoxelSize - S.C.X;
-			SpawnT -= Dt;
-			const int32 Were = S.Foes.Num(), Down = Were - Alive(S.Foes);
-			if (S.Step == Fight) { Killed += Down; }
-			if (S.Step <= Take && SpawnT <= 0.f)
-			{
-				// la battaglia non si ferma: chi cade viene rimpiazzato
-				SpawnT = 6.f;
-				if (Alive(S.Pals) < 4) { Friends(P, W, 2, LineX - 12.f, S.Step >= Take ? PostX - 4.f : LineX + 22.f); }
-				if (S.Step == Fight && S.Foes.Num() < 5 && Killed < 14) { Foes(P, W, 2, PostX - 4.f, false); }
-			}
-			switch (S.Step)
-			{
-			case March:
-				if (S.T < 0.1f) { return; }
-				if (S.Hold == 0.f) { S.Hold = 1.f; Friends(P, W, 4, LineX - 4.f, LineX + 12.f); Foes(P, W, 5, PostX - 22.f, false); SpawnT = 6.f; Say(TEXT("SERGENTE DELL'OCCHIO"), TEXT("BENVENUTO DI SOPRA. LA VEDI QUELLA CAMPANA? OGGI E' DEI FEDELI. STASERA E' NOSTRA."), 5.f); Say(TEXT("NOVE"), TEXT("QUANTE VOLTE L'ABBIAMO PRESA?"), 3.f); Say(TEXT("SERGENTE DELL'OCCHIO"), TEXT("NON SI CONTANO. CORRI."), 3.f); }
-				if (X > LineX - 6.f) { Killed = 0; Go(2, Fight, true); }
-				break;
-			case Fight:
-				if (Killed >= 10 || X > PostX - 8.f) { Go(2, Take, true); Say(TEXT("SERGENTE DELL'OCCHIO"), TEXT("CEDONO! TUTTI ALLA CAMPANA! STAI SOTTO LA BANDIERA!"), 3.5f); }
-				break;
-			case Take:
-			{
-				const bool bIn = FVector::Dist2D(Me, Mast()) < (PostR - 1) * VoxelSize;
-				int32 Near = 0;
-				for (const TWeakObjectPtr<AEyeTerraEnemy>& E : S.Foes) { Near += E.IsValid() && !E->IsDead() && FVector::Dist2D(E->GetActorLocation(), Mast()) < PostR * VoxelSize; }
-				S.Hold = FMath::Clamp(S.Hold + (bIn ? (Near > 1 ? 0.35f : 1.f) : -0.5f) * Dt / 12.f, 0.f, 1.f);
-				if (S.Hold >= 1.f)
-				{
-					Flag(W, NeonRed);
-					Sound(P, TEXT("bandiera_su"), 1.f, 1.f); Sound(P, TEXT("bell"), 1.f, 0.6f);
-					Go(2, Bell, true);
-					Say(TEXT("SERGENTE DELL'OCCHIO"), TEXT("PRESA! SCRIVETELO: OGGI ABBIAMO VINTO NOI."), 4.f);
-					EyeReward::Show(P, EyeReward::Great, TEXT("AVAMPOSTO PRESO"), TEXT("LA CAMPANA E' DELL'OCCHIO"), FLinearColor(1.f, 0.3f, 0.2f));
-				}
-				break;
-			}
-			case Bell:
-				if (S.T > 9.f) { ShowTitle(TEXT("DISERTORE"), TEXT("CAPITOLO 3")); Go(3, Order, true); }
-				break;
-			default: break;
-			}
-		}
-
-		void Desert(AEyeSurvivor* P, AEyeVoxelWorld* W, float Dt)
-		{
-			const FVector Me = P->GetActorLocation();
-			switch (S.Step)
-			{
-			case Order:
-				if (S.Hold == 0.f && S.T > 4.f)
-				{
-					S.Hold = 0.01f;
-					for (const TWeakObjectPtr<AEyeTerraEnemy>& E : S.Foes) { if (E.IsValid()) { E->Destroy(); } }
-					S.Foes.Reset();
-					Say(TEXT("SERGENTE DELL'OCCHIO"), TEXT("ORDINE DALL'ALTO: L'AVAMPOSTO SI RESTITUISCE ALL'ALBA. IN FILA, SI RIENTRA."), 5.f);
-					Say(TEXT("NOVE"), TEXT("LO ABBIAMO APPENA PRESO."), 2.8f);
-					Say(TEXT("SERGENTE DELL'OCCHIO"), TEXT("E DOMANI LO RIPRENDIAMO. COSI' LA GUERRA NON FINISCE, E NESSUNO RESTA SENZA LAVORO."), 5.f);
-					Say(TEXT("VOCE ALLA RADIO"), TEXT("ADESSO HAI VISTO. CENTOMILA ANNI COSI'. PUOI RIENTRARE IN FILA... O PUOI RESTARE."), 5.f);
-				}
-				if (S.T > 12.f && FVector::Dist2D(Me, Mast()) < 420.f && Holding(P, Dt, 1.8f, TEXT("TIENI F   RESTA")))
-				{
-					Say(TEXT(""), TEXT("NO."), 2.5f);
-					Go(3, Minds, true);
-				}
-				break;
-			case Minds:
-			{
-				if (S.T > 2.f && S.Wave != 30)
-				{
-					S.Wave = 30; S.Hacked = 0;
-					for (int32 k = 0; k < 2; ++k) { if (AEyeTerraEnemy* E = Spawn(P, EEyeEnemyKind::Bandit, Ground(W, PostX - 10.f, k ? 3.f : -3.f), 0)) { E->NpcName = k ? TEXT("UNITA' 31") : TEXT("UNITA' 30"); E->SetPost(Ground(W, PostX - 4.f, k ? 4.f : -4.f), 0.f, true, true); S.Foes.Add(E); } }
-					Say(TEXT("SERGENTE DELL'OCCHIO"), TEXT("UNITA' SENZA NUMERO, CONSEGNA L'ARMA. TRENTA, TRENTUNO: PORTATEMELA."), 4.f);
-					Say(TEXT("VOCE ALLA RADIO"), TEXT("NON SPARARE. APRI LE LORO TESTE E LASCIA ENTRARE UN PO' DI SILENZIO."), 4.5f);
-				}
-				if (S.Wave != 30) { break; }
-				AEyeTerraEnemy* Best = nullptr;
-				float Bd = 360.f;
-				int32 Left = 0;
-				for (const TWeakObjectPtr<AEyeTerraEnemy>& E : S.Foes) { if (E.IsValid() && !E->IsDead() && !E->IsAlly()) { ++Left; const float D = FVector::Dist2D(E->GetActorLocation(), Me); if (D < Bd) { Bd = D; Best = E.Get(); } } }
-				if (Best && Holding(P, Dt, 1.3f, TEXT("TIENI F   ENTRA NELLA SUA MENTE")))
-				{
-					Best->Recruit(P);
-					Sound(P, TEXT("power_hack"), 1.f, 1.f);
-					if (AEyeTerraFX* FX = AEyeTerraFX::Get(P)) { FX->Sparks(Best->GetHeadLocation(), FVector(0.f, 0.f, 1.f), 40, FLinearColor(0.4f, 0.9f, 1.f), 500.f); }
-					++S.Hacked; --Left;
-					Say(*Best->NpcName, S.Hacked == 1 ? TEXT("NON SENTO PIU' L'ORDINE. NON SENTO PIU' NIENTE. E' BELLISSIMO.") : TEXT("DOVE CI METTIAMO?"), 3.5f);
-				}
-				if (!Left && S.T > 4.f)
-				{
-					Say(TEXT("SERGENTE DELL'OCCHIO"), TEXT("CHE COSA SEI TU? ...RITIRATA! QUI C'E' UNO CHE PARLA DENTRO!"), 4.f);
-					Go(3, Node, true);
-				}
-				break;
-			}
-			case Node:
-				if (FVector::Dist2D(Me, Mast()) < 420.f && Holding(P, Dt, 3.f, TEXT("TIENI F   ACCENDI IL NODO")))
-				{
-					{
-						EyeNet::FApplyScope Here;
-						for (int32 z = 0; z < 15; ++z) { Put(W, PostX, 0, PostZ + z, z % 3 == 1 ? (uint8)NeonCyan : (uint8)Electronics); }
-						for (int32 a = 0; a < 40; ++a) { const float An = a * PI / 20.f; Put(W, PostX + FMath::RoundToInt(FMath::Cos(An) * 5.f), FMath::RoundToInt(FMath::Sin(An) * 5.f), PostZ - 1, NeonCyan); }
-					}
-					Flag(W, NeonCyan);
-					Sound(P, TEXT("power_eye"), 1.f, 0.7f); Sound(P, TEXT("bell"), 1.f, 1.f);
-					Say(TEXT("VOCE ALLA RADIO"), TEXT("UN NODO. FINCHE' E' ACCESO, QUESTO POSTO E' TUO E NON TORNA INDIETRO. LI SENTI? ARRIVANO TUTTI."), 5.f);
-					Go(3, Keep); S.Wave = 0; Foes(P, W, 5, PostX + 34.f, true);
-				}
-				break;
-			case Keep:
-				if (S.T > 1.f && !Alive(S.Foes, 100.f))
-				{
-					if (++S.Wave < 3) { Foes(P, W, 4 + S.Wave * 2, PostX + 36.f, true); Sound(P, TEXT("ship_horn"), 0.8f, 0.8f); }
-					else
-					{
-						ShowTitle(TEXT("IL PRIMO NODO"), TEXT("LA GUERRA SI RIPRENDE TUTTO, TRANNE QUELLO CHE TIENI TU"));
-						EyeReward::Show(P, EyeReward::Epic, TEXT("NODO ACCESO"), TEXT("QUESTO POSTO NON TORNA INDIETRO"), FLinearColor(0.3f, 0.95f, 1.f));
-						Say(TEXT("NOVE"), TEXT("E ADESSO?"), 2.5f);
-						Say(TEXT("VOCE ALLA RADIO"), TEXT("ADESSO C'E' UNA REGINA CHE DEVI CONOSCERE. MA NON OGGI. OGGI GUARDA LA TUA BANDIERA."), 5.f);
-						Go(3, Free);
-					}
-				}
-				break;
-			case Free:
-				if (S.T > 11.f && !S.Lines.Num())
-				{
-					Save(4, 0);
-					if (GConfig && !Test()) { GConfig->SetInt(Section, TEXT("StoriaNodi"), 1, GGameUserSettingsIni); GConfig->Flush(false, GGameUserSettingsIni); }
-					S.Chapter = 4; S.Step = 0; S.bOn = false;
-					P->ShowMessage(TEXT("CAPITOLO 4, IL NIDO: ANCORA IN COSTRUZIONE. INTANTO LA GUERRA E' TUTTA TUA"), 8.f, true);
-				}
-				break;
-			default: break;
-			}
-		}
-
-		void Load(AEyeSurvivor* P, AEyeVoxelWorld* W, int32 Chapter, int32 Step)
+		void Load(AEyeSurvivor* P, AEyeVoxelWorld* W, int32 Step)
 		{
 			// il mondo attorno si prepara: si resta sospesi nel buio
 			S.Screen = EScreen::Black; S.bLock = true;
 			P->Teleport(At(105.f, 0.f, 60.f + S.Top - S.C.Z));
-			const bool bThere = EyeAwakening::Ready(W) && (Chapter < 2 || (W->IsAreaReady(At(PostX, 0.f), 1) && W->IsAreaReady(At(LineX, 0.f), 1)));
-			if (!bThere) { if (S.T > 90.f) { UE_LOG(LogTemp, Warning, TEXT("EyeStoria: il terreno non arriva, si gioca senza")); S = FState(); S.bAsked = true; S.World = P->GetWorld(); P->Teleport(P->GetBirthPoint()); } return; }
+			if (!EyeAwakening::Ready(W)) { if (S.T > 90.f) { UE_LOG(LogTemp, Warning, TEXT("EyeStoria: il terreno non arriva, si gioca senza")); S = FState(); S.bAsked = true; S.World = P->GetWorld(); P->Teleport(P->GetBirthPoint()); } return; }
 			EyeAwakening::Build(P, W);
 			S.bBuilt = true;
-			S.Chapter = Chapter; S.Step = Step; S.T = 0.f; S.Hold = 0.f;
-			if (Chapter == 1 && Step < EyeAwakening::Hall) { S.Step = EyeAwakening::Boot; P->Teleport(At(4.f, 0.f, 0.1f)); return; }
+			S.Chapter = 1; S.Step = Step; S.T = 0.f; S.Hold = 0.f;
+			if (Step < EyeAwakening::Bench) { S.Step = EyeAwakening::Boot; S.bHand = S.bArmed = false; P->Teleport(At(4.f, 0.f, 0.1f)); return; }
 			EyeAwakening::Resume(P);
-			if (Chapter > 1)
+		}
+
+		/** B-E-P-E fuori dalle scene: sale con te, scende con te, ti ricuce quando sei rotto, ti rifa' i colpi. */
+		void Companion(AEyeSurvivor* P, AEyeVoxelWorld* W, float Dt)
+		{
+			AEyeBepe* B = S.Bepe.Get();
+			if (!B) { return; }
+			const FVector Me = P->GetActorLocation();
+			if (S.Step >= EyeAwakening::Fly)
 			{
-				S.bArmed = S.bGive = true; S.bLock = false;
-				BuildPost(W);
-				P->Teleport(Ground(W, Chapter == 3 ? PostX - 5.f : (Step > March ? LineX - 5.f : 172.f), 4.f));
-				if (Chapter == 3) { Flag(W, NeonRed); }
+				if (P->IsRiding()) { if (!B->IsAway()) { B->Hide(true); } S.bMend = false; return; }
+				if (B->IsAway()) { const FVector D = Me + FRotator(0.f, P->GetView().Yaw + 70.f, 0.f).Vector() * 150.f; B->Hide(false); B->Place(FVector(D.X, D.Y, W->GroundNear(D + FVector(0.f, 0.f, 60.f), 260.f)), 0.f); B->Follow(P); }
 			}
-			if (Chapter > 1 || Step > EyeAwakening::Mind)
+			S.MendSay -= Dt;
+			// i passi in cui ha altro da fare
+			const int32 St = S.Step;
+			if (S.bLock || EyeTalk::On() || P->IsRiding() || St < EyeAwakening::Corridor || St == EyeAwakening::House || St == EyeAwakening::Ride || St == EyeAwakening::Hack || St == EyeAwakening::Sarge || St == EyeAwakening::Offer) { S.bMend = false; return; }
+			const bool bCalm = P->SinceHurt() > 3.f;
+			if (!S.bMend)
 			{
-				if (AEyeTerraEnemy* N = Spawn(P, EEyeEnemyKind::Bandit, P->GetActorLocation() + FVector(-90.f, 120.f, 4.f), 0)) { N->Recruit(P); N->NpcName = TEXT("NOVE"); S.Nine = N; }
+				if (bCalm && (P->GetHealth() < 85.f || (P->GetLostLimbs() & 0x0F))) { S.bMend = true; S.Mend = 0.f; B->Feel(EBepeMood::Worried); if (S.MendSay <= 0.f && !S.Lines.Num()) { S.MendSay = 40.f; Say(TEXT("B-E-P-E"), P->GetLostLimbs() & 0x0F ? TEXT("FERMO! TI E' CADUTO UN PEZZO. L'HO PRESO IO.") : TEXT("FERMO. TI RICUCIO."), 2.6f); } }
+			}
+			else
+			{
+				S.Mend += Dt;
+				const FVector Off = (B->Feet() - Me).GetSafeNormal2D();
+				const float D = FVector::Dist2D(B->Feet(), Me);
+				if (D > 95.f) { B->Go(Me + (Off.IsZero() ? FVector::ForwardVector : Off) * 66.f, (-Off).Rotation().Yaw); if (D > 420.f) { S.Mend = 0.f; } }
+				else
+				{
+					B->Weld(Me + Off * 26.f + FVector(0.f, 0.f, 62.f), 0.3f);
+					P->Heal(12.f * Dt);
+				}
+				const bool bDone = P->GetHealth() >= 99.5f;
+				if (bDone || !bCalm || S.Mend > 20.f)
+				{
+					if (bDone && (P->GetLostLimbs() & 0x0F)) { P->RestoreLimbs(); }
+					if (bDone) { B->Feel(EBepeMood::Proud); B->Beep(); }
+					S.bMend = false; B->Arms(EBepeArms::Idle); B->Follow(P);
+				}
+			}
+			if (S.bArmed && bCalm && P->GetGunIndex() == RifleSlot && P->GetGun().Ammo + P->GetGun().Reserve < 45 && FVector::Dist2D(B->Feet(), Me) < 500.f)
+			{
+				P->RefillAmmo(); Sound(P, TEXT("reload_mag"), 0.9f, 1.1f); B->Arms(EBepeArms::Hold, 1.6f);
+				Say(TEXT("B-E-P-E"), TEXT("TI HO FATTO ALTRI COLPI. PRIMA ERANO CUCCHIAI."), 3.2f);
 			}
 		}
-		int32 WantCh = 0, WantSt = 0;
-		float NineT = 0.f;
 	}
 
 	bool Test() { static const bool b = FParse::Param(FCommandLine::Get(), TEXT("EyeRisveglioTest")); return b; }
@@ -416,16 +245,16 @@ namespace EyeStory
 	void Say(const TCHAR* Who, const TCHAR* Text, float Sec)
 	{
 		FLine L;
-		L.Who = Who; L.Text = Text;
+		L.Who = Who; L.Text = FString(Text).Replace(TEXT("%N%"), *EyeTalk::Name());
 		L.Sec = Sec > 0.f ? Sec : 2.f + 0.055f * L.Text.Len();
-		L.C = L.Who.IsEmpty() ? FLinearColor(0.55f, 0.93f, 1.f) : (L.Who.StartsWith(TEXT("SERGENTE")) ? FLinearColor(1.f, 0.42f, 0.3f) : (L.Who.StartsWith(TEXT("REGISTRAZIONE")) ? FLinearColor(1.f, 0.78f, 0.4f) : (L.Who.StartsWith(TEXT("VOCE")) ? FLinearColor(0.75f, 1.f, 0.7f) : FLinearColor(1.f, 0.66f, 0.42f))));
+		L.C = L.Who.IsEmpty() ? FLinearColor(0.55f, 0.93f, 1.f) : (L.Who.StartsWith(TEXT("B-E")) ? FLinearColor(0.48f, 1.f, 0.78f) : (L.Who.StartsWith(TEXT("SERGENTE")) ? FLinearColor(1.f, 0.42f, 0.3f) : (L.Who.StartsWith(TEXT("REGISTRAZIONE")) ? FLinearColor(1.f, 0.78f, 0.4f) : FLinearColor(1.f, 0.66f, 0.42f))));
 		S.Lines.Add(L);
 	}
 	void Quiet() { S.Lines.Reset(); S.LineT = 0.f; }
 	void ShowTitle(const TCHAR* Big, const TCHAR* Small) { S.Title = Big; S.Sub = Small; S.TitleT = 0.f; }
 	void Go(int32 Chapter, int32 Step, bool bRemember)
 	{
-		UE_LOG(LogTemp, Display, TEXT("EyeStoria: capitolo %d passo %d (dopo %.0f s)"), Chapter, Step, S.T);
+		UE_LOG(LogTemp, Display, TEXT("EyeStoria: passo %d (dopo %.0f s)"), Step, S.T);
 		S.Chapter = Chapter; S.Step = Step; S.T = 0.f; S.Hold = 0.f;
 		if (bRemember) { Save(Chapter, Step); }
 	}
@@ -443,7 +272,7 @@ namespace EyeStory
 	{
 		AEyeTerraDirector* D = AEyeTerraDirector::Get(P);
 		AEyeTerraEnemy* E = D ? D->SpawnEnemy(Kind, Feet, Wild) : nullptr;
-		if (E && Soldier >= 0) { E->MakeSoldier(Soldier, Soldier == 0); }
+		if (E && Soldier >= 0) { E->MakeSoldier(Soldier, false); }
 		return E;
 	}
 	int32 Alive(TArray<TWeakObjectPtr<AEyeTerraEnemy>>& L, float Limit)
@@ -456,6 +285,44 @@ namespace EyeStory
 
 	bool Active() { return S.bOn; }
 	bool OwnsUse() { return S.bOn && S.bMineUse; }
+	bool Bare() { return S.bOn && !S.bHand && !S.bArmed; }
+	bool HandOnly() { return S.bOn && S.bHand && !S.bArmed; }
+	int32 Slots(int32 Normal) { return S.bOn ? (S.bHand ? 1 : 0) : Normal; }
+	int32 Ship() { return !S.bOn ? -1 : (S.Step < EyeAwakening::Fly ? 0 : 1); }
+	bool Loner(const AEyeSurvivor* P) { return S.bOn && (!P || !P->IsRemoteCopy()); }
+	int32 SideOf(const AEyeSurvivor* P) { return !P || Loner(P) ? -1 : (int32)P->GetFaction(); }
+	bool Guarded(const FVector& Center, float Radius)
+	{
+		if (!S.bOn || !S.bBuilt || S.Step >= EyeAwakening::Fly) { return false; }
+		const FVector D = Center / VoxelSize - FVector(S.C);
+		if (D.X < -14.f || D.X > 300.f || FMath::Abs(D.Y) > 64.f) { return false; }
+		const AEyeSurvivor* P = S.World.IsValid() ? EyeNet::LocalSurvivor(S.World.Get()) : nullptr;
+		if (Radius <= 600.f && P && FVector::Dist(P->GetActorLocation(), Center) < 3500.f) { return false; }
+		static int32 Told = 0;
+		if (Told++ < 12) { UE_LOG(LogTemp, Display, TEXT("EyeStoria: una bomba della guerra non scava il percorso (raggio %.0f a %.0f %.0f %.0f)"), Radius, D.X, D.Y, D.Z); }
+		return true;
+	}
+	bool Escaping() { return S.bOn && (S.Step < EyeAwakening::Free || S.T < 12.f); }
+	float Lens(float Fov) { return !S.bOn ? Fov : (EyeTalk::On() ? (EyeTalk::View().bNear ? 60.f : 84.f) : (S.Zoom > 1.f ? S.Zoom : Fov)); }
+	bool SpawnSpot(FVector& OutAt, float& OutYaw)
+	{
+		if (!S.bOn || !S.bBuilt) { return false; }
+		OutYaw = 0.f;
+		OutAt = EyeAwakening::Spot();
+		if (S.Step < EyeAwakening::Free || DeadAt.IsZero()) { return true; }
+		// fuori, da liberi: vicino a dove sei caduto (se li' c'e' terra), non nella capitale di qualcuno
+		const AEyeVoxelWorld* W = S.World.IsValid() ? AEyeVoxelWorld::Get(S.World.Get()) : nullptr;
+		if (!W) { return true; }
+		for (int32 k = 0; k < 10; ++k)
+		{
+			const FVector Q = DeadAt + FRotator(0.f, k * 36.f, 0.f).Vector() * (1500.f + 300.f * (k % 3));
+			const FColumnSample C = W->GetGen().Sample(FMath::FloorToInt(Q.X / VoxelSize), FMath::FloorToInt(Q.Y / VoxelSize));
+			if (C.Height <= WaterLevel + 1 || C.CityWeight > 0.f || FMath::Abs(C.Height * VoxelSize - DeadAt.Z) > 9000.f) { continue; }
+			OutAt = FVector(Q.X, Q.Y, (C.Height + 1) * VoxelSize + 6.f);
+			break;
+		}
+		return true;
+	}
 	bool Hero(const AActor* Owner)
 	{
 		const AEyeSurvivor* P = Cast<AEyeSurvivor>(Owner);
@@ -466,18 +333,20 @@ namespace EyeStory
 	void Forget()
 	{
 		S = FState();
+		EyeTalk::Forget();
 		if (!GConfig) { return; }
 		GConfig->SetInt(Section, TEXT("StoriaCapitolo"), 1, GGameUserSettingsIni);
-		for (const TCHAR* K : { TEXT("StoriaPasso"), TEXT("StoriaNastri"), TEXT("StoriaNodi") }) { GConfig->SetInt(Section, K, 0, GGameUserSettingsIni); }
+		GConfig->SetInt(Section, TEXT("StoriaVersione"), Version, GGameUserSettingsIni);
+		for (const TCHAR* K : { TEXT("StoriaPasso"), TEXT("StoriaNastri"), TEXT("StoriaNome") }) { GConfig->SetInt(Section, K, 0, GGameUserSettingsIni); }
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
-	void Input(const AEyeSurvivor* P, FEyeSurvivorInput& In)
+	void Input(AEyeSurvivor* P, FEyeSurvivorInput& In)
 	{
 		if (!S.bOn || !P) { return; }
-		S.Move = In.Move; S.Look = In.Look; S.bUse = In.bUse; S.bJump = In.bJumpPressed;
+		S.Move = In.Move; S.Look = In.Look; S.bUse = In.bUse || S.bUseTest; S.bJump = In.bJumpPressed; S.bUseTest = false;
 		S.bAny = In.bJumpPressed || In.bUse || In.bFirePressed;
-		if (S.bLock)
+		if (S.bLock || EyeTalk::On())
 		{
 			FEyeSurvivorInput Q;
 			Q.bEscape = In.bEscape;
@@ -486,22 +355,32 @@ namespace EyeStory
 		}
 		if (S.bThird) { S.bThird = false; In.bThirdKey = true; }   // solo la prova
 		if (S.bMineUse) { In.bUse = false; }
-		if (S.Chapter == 1) { In.bCallShip = In.bShipEditor = In.bBuild = In.bMenuMap = false; }
-		if (S.bArmed)
+		const bool bFire = In.bGrenade || S.bQuick;
+		S.bQuick = false;
+		// quello che questo corpo non ha: classi, poteri degli altri, granate, siringhe, navi da chiamare prima di averne rubata una
+		In.bGrenade = In.bAbility = In.bFactionKey = In.bNextPower = In.bMedkit = In.bBuild = In.bShipEditor = false;
+		In.PowerKey = -1; In.Scroll = 0;
+		if (S.Step < EyeAwakening::Fly) { In.bCallShip = false; }
+		if (S.Step < EyeAwakening::Free) { In.bMenuMap = false; }
+		if (Bare()) { In.bPower = In.bCastPower = In.bFire = In.bFirePressed = In.bAim = In.bReload = In.bKick = In.bKickHeld = false; In.SelectWeapon = -1; return; }
+		if (HandOnly())
 		{
-			if (S.bGive) { In.SelectWeapon = 1; if (P->GetGunIndex() == 1) { S.bGive = false; } }
+			// solo il pugno di fuoco: sempre alzato, tutti e due i tasti lanciano
+			In.SelectWeapon = -1; In.bPower = In.bReload = false;
+			if (!P->IsPowerHand()) { P->SetPowerHand(true); }
+			if (bFire) { In.bCastPower = true; }
 			return;
 		}
-		// finche' nessuno ti da' un'arma c'e' solo il piccone
-		In.SelectWeapon = P->GetGunIndex() != 3 ? 3 : -1;
-		In.Scroll = 0; In.PowerKey = -1;
-		In.bGrenade = In.bAbility = In.bFactionKey = In.bPower = In.bNextPower = In.bCastPower = In.bReload = false;
+		if (S.bGive) { In.SelectWeapon = RifleSlot; if (P->IsPowerHand()) { P->SetPowerHand(false); } if (P->GetGunIndex() == RifleSlot) { S.bGive = false; } }
+		else if (P->GetGunIndex() != RifleSlot) { In.SelectWeapon = RifleSlot; }
+		else { In.SelectWeapon = In.SelectWeapon >= 0 && P->IsPowerHand() ? RifleSlot : -1; }
+		if (bFire && !P->IsRiding() && !P->GetDriving()) { P->StoryCast(); }
 	}
 
 	void Tick(AEyeSurvivor* P, float Dt)
 	{
 		if (!P || !P->GetWorld() || !P->IsReady()) { return; }
-		if (S.World.Get() != P->GetWorld()) { S = FState(); S.World = P->GetWorld(); }
+		if (S.World.Get() != P->GetWorld()) { S = FState(); S.World = P->GetWorld(); EyeTalk::Stop(); }
 		AEyeVoxelWorld* W = AEyeVoxelWorld::Get(P);
 		if (!W) { return; }
 		Dt = FMath::Min(Dt, 0.1f);
@@ -510,122 +389,134 @@ namespace EyeStory
 		{
 			if (S.Clock < 0.3f) { return; }
 			S.bAsked = true;
-			WantCh = Wanted(P, WantSt);
-			if (WantCh == 0) { return; }
+			if (!Wanted(P, WantSt)) { return; }
 			if (!EyeAwakening::FindPlace(W, P->GetBirthPoint())) { UE_LOG(LogTemp, Warning, TEXT("EyeStoria: nessun posto per la citta' sepolta")); return; }
-			S.bOn = true; S.Chapter = 1; S.Step = EyeAwakening::Load; S.T = 0.f;
+			S.bOn = true; S.Chapter = 1; S.Step = EyeAwakening::Load; S.T = 0.f; DeadAt = FVector::ZeroVector;
+			EyeTalk::GAuto = Test();
 		}
 		if (!S.bOn) { return; }
+		P->StoryKit(S.bHand);
 		S.T += Dt; S.BootT += Dt; S.LineT += Dt; if (S.TitleT >= 0.f) { S.TitleT += Dt; }
 		S.White = FMath::Max(0.f, S.White - Dt * 1.6f);
-		S.Prompt.Reset(); S.bMineUse = false;
+		S.Prompt.Reset(); S.bMineUse = false; S.Zoom = 0.f;
 		if (!S.bPromptOn) { S.PromptK = 0.f; }
 		S.bPromptOn = false;
 		if (S.Lines.Num() && S.LineT > S.Lines[0].Sec) { S.Lines.RemoveAt(0); S.LineT = 0.f; }
-		if (AEyeTerraDirector* D = AEyeTerraDirector::Get(P)) { D->bSpawning = S.Chapter > 3; }   // qui dentro ci sono solo i nemici della storia
+		if (AEyeBepe* B = S.Bepe.Get(); B && !EyeTalk::On()) { B->Speak(S.Lines.Num() && S.Lines[0].Who == TEXT("B-E-P-E") && S.LineT < S.Lines[0].Text.Len() * 0.05f); }
+		if (AEyeTerraDirector* D = AEyeTerraDirector::Get(P)) { D->bSpawning = S.Step >= EyeAwakening::Free; }   // prima ci sono solo i nemici della storia
 
-		if (S.Step == EyeAwakening::Load && !S.bBuilt) { Load(P, W, WantCh, WantSt); return; }
-		if (P->IsDead()) { S.bWasDead = true; return; }
+		if (S.Step == EyeAwakening::Load && !S.bBuilt) { Load(P, W, WantSt); return; }
+		if (P->IsDead()) { if (!S.bWasDead) { S.bWasDead = true; DeadAt = P->GetActorLocation(); S.Lines.Reset(); } return; }
 		if (S.bWasDead)
 		{
-			// la coscienza salta in un altro rottame
+			// la coscienza salta in un altro rottame, e B-E-P-E ci rimonta il braccio
 			S.bWasDead = false;
-			S.White = 1.f;
-			for (const TWeakObjectPtr<AEyeTerraEnemy>& E : S.Foes) { if (E.IsValid() && S.Chapter == 1) { E->Destroy(); } }
-			if (S.Chapter == 1) { S.Foes.Reset(); if (S.Step == EyeAwakening::Square) { S.Wave = 0; } if (S.Step == EyeAwakening::Brood || S.Step == EyeAwakening::Mother) { S.Step = EyeAwakening::Brood; S.Wave = 1; } S.T = 0.f; EyeAwakening::Resume(P); }
-			else { P->Teleport(Ground(W, S.Chapter == 3 ? PostX - 6.f : LineX - 5.f, 4.f)); S.bGive = true; }
+			S.White = 1.f; S.T = 0.f;
+			if (S.Step == EyeAwakening::House || S.Step == EyeAwakening::Square || S.Step == EyeAwakening::Brood || S.Step == EyeAwakening::Mother)
+			{
+				for (const TWeakObjectPtr<AEyeTerraEnemy>& E : S.Foes) { if (E.IsValid()) { E->Destroy(); } }
+				S.Foes.Reset();
+				if (S.Step == EyeAwakening::Square) { S.Wave = 0; }
+				if (S.Step >= EyeAwakening::Brood) { S.Step = EyeAwakening::Brood; S.Wave = 1; }
+			}
+			if (S.Step == EyeAwakening::Fly) { S.Step = EyeAwakening::Board; }
+			if (S.Step < EyeAwakening::Free) { EyeAwakening::Resume(P); } else { S.bGive = true; }
 			Quiet();
-			Say(TEXT(""), TEXT("UN ALTRO CORPO. UN ALTRO ME. FINCHE' QUALCUNO MI RICORDA, NON FINISCO."), 4.f);
+			Say(TEXT(""), TEXT("UN ALTRO CORPO. UN ALTRO ME."), 2.6f);
+			Say(TEXT("B-E-P-E"), TEXT("PRESO! STAVI CADENDO DI NUOVO NEL MURO. NON FARLO PIU'."), 3.6f);
 		}
 		if (Test()) { P->bGodMode = true; }
-		// NOVE sta con te: se resta indietro ti raggiunge, se lo rompono si rimonta
-		if (S.Chapter > 1 || S.Step > EyeAwakening::Mind)
-		{
-			AEyeTerraEnemy* N = S.Nine.Get();
-			const FVector Back = P->GetActorLocation() - FRotator(0.f, P->GetView().Yaw, 0.f).Vector() * 170.f;
-			if (N && !N->IsDead()) { NineT = 0.f; if (FVector::Dist(N->GetActorLocation(), P->GetActorLocation()) > 2600.f && W->GetVoxel(AEyeVoxelWorld::ToVoxel(Back + FVector(0.f, 0.f, 60.f))) == 0) { N->SetActorLocation(Back + FVector(0.f, 0.f, 6.f)); } }
-			else if ((NineT += Dt) > 25.f)
-			{
-				NineT = 0.f;
-				if (AEyeTerraEnemy* E = Spawn(P, EEyeEnemyKind::Bandit, Back + FVector(0.f, 0.f, 6.f), 0)) { E->Recruit(P); E->NpcName = TEXT("NOVE"); S.Nine = E; Say(TEXT("NOVE"), TEXT("MI SONO RIMONTATO. MANCA QUALCHE VITE."), 3.f); }
-			}
-		}
-		if (S.Chapter > 1 && !S.bPost)
-		{
-			if (!W->IsAreaReady(At(PostX, 0.f), 1) || !W->IsAreaReady(At(LineX, 0.f), 1)) { return; }
-			BuildPost(W);
-		}
-		if (S.Chapter == 1) { if (Test()) { EyeAwakening::Play(P, W); } EyeAwakening::Tick(P, W, Dt); }
-		else if (S.Chapter == 2) { War(P, W, Dt); }
-		else if (S.Chapter == 3) { Desert(P, W, Dt); }
-
-		if (Test())
-		{
-			if (S.Chapter == 1) { return; }
-			static int32 Seen = -1; static float Tt = 0.f, Kt = 0.f;
-			const int32 Now = S.Chapter * 100 + S.Step;
-			if (Seen != Now) { Seen = Now; Tt = Kt = 0.f; }
-			const float Was = Tt; Tt += Dt; Kt += Dt;
-			auto Once = [&](float T) { return Was < T && Tt >= T; };
-			auto Kill = [&](float Every) { if (Kt > Every) { Kt = 0.f; for (const TWeakObjectPtr<AEyeTerraEnemy>& E : S.Foes) { if (E.IsValid() && !E->IsDead()) { E->DebugKill(FVector(-1.f, 0.f, 0.3f)); break; } } } };
-			switch (Now)
-			{
-			case 200: if (Once(1.f)) { P->Teleport(Ground(W, 190.f, 3.f)); P->SetView(0.f, 2.f); } if (Once(4.f)) { Snap(TEXT("30guerra")); } if (Once(4.4f)) { S.bThird = true; P->SetView(150.f, -8.f); } if (Once(5.6f)) { Snap(TEXT("38fuori")); } if (Once(6.4f)) { S.bThird = true; P->SetView(0.f, 2.f); P->Teleport(Ground(W, LineX + 1.f, 6.f)); } break;
-			case 201: if (Once(4.f)) { Snap(TEXT("31trincea")); } if (Tt > 5.f) { Kill(0.7f); } break;
-			case 202: if (Once(1.f)) { P->Teleport(Ground(W, PostX - 9.f, 6.f)); P->SetView(-20.f, 14.f); } if (Once(4.f)) { Snap(TEXT("32campana")); } break;
-			case 203: if (Once(2.f)) { Snap(TEXT("33presa")); } break;
-			case 300: if (Once(8.f)) { P->Teleport(Mast() + FVector(-190.f, 0.f, 0.f)); P->SetView(180.f, 0.f); Snap(TEXT("34ordine")); } break;
-			case 301: if (Once(6.f)) { Snap(TEXT("35menti")); } if (Tt > 7.f) { for (const TWeakObjectPtr<AEyeTerraEnemy>& E : S.Foes) { if (E.IsValid() && !E->IsDead() && !E->IsAlly()) { P->Teleport(E->GetActorLocation() + FVector(-170.f, 0.f, 4.f)); P->SetView(0.f, 0.f); break; } } } break;
-			case 302: if (Once(1.f)) { P->Teleport(Mast() + FVector(-190.f, 60.f, 0.f)); P->SetView(-15.f, 25.f); } break;
-			case 303: if (Once(1.f)) { P->Teleport(Ground(W, PostX + 9.f, 5.f)); P->SetView(0.f, 2.f); } if (Once(5.f)) { Snap(TEXT("36difesa")); } if (Tt > 6.f) { Kill(0.6f); } break;
-			case 304: if (Once(1.f)) { P->Teleport(Ground(W, PostX - 12.f, 8.f)); P->SetView(-25.f, 12.f); } if (Once(3.f)) { Snap(TEXT("37nodo")); } break;
-			default: break;
-			}
-			if (!S.bOn) { UE_LOG(LogTemp, Display, TEXT("EyeRisveglioTest: OK tre capitoli in %.0f s"), S.Clock); UE_LOG(LogTemp, Display, TEXT("EyeRisveglioTest: FINE")); FGenericPlatformMisc::RequestExit(false); }
-		}
+		P->AddPowerEnergy(Dt * 7.f);   // niente siringhe qui: il braccio si ricarica da solo
+		if (Test()) { EyeAwakening::Play(P, W); if (S.bThrust) { if (AEyeWingShip* Sh = AEyeWingShip::Mine(P); Sh && P->IsRiding()) { Sh->DebugFly(FVector(-2600.f, -300.f, 620.f)); } } }
+		EyeAwakening::Tick(P, W, Dt);
+		Companion(P, W, Dt);
 	}
 
-	bool GetGoal(FVector& Out)
-	{
-		if (!S.bOn || S.bLock) { return false; }
-		if (S.Chapter == 1) { return EyeAwakening::Goal(Out); }
-		if (!S.bPost) { return false; }
-		if (S.Chapter == 2 && S.Step == March) { Out = At(LineX, 0.f, PostZ + 2.f); return true; }
-		if (S.Chapter == 3 && S.Step == Minds) { for (const TWeakObjectPtr<AEyeTerraEnemy>& E : S.Foes) { if (E.IsValid() && !E->IsDead() && !E->IsAlly()) { Out = E->GetHeadLocation(); return true; } } }
-		Out = Mast() + FVector(0.f, 0.f, 200.f);
-		return true;
-	}
+	bool GetGoal(FVector& Out) { return S.bOn && !S.bLock && S.bBuilt && EyeAwakening::Goal(Out); }
 
 	bool GetPanel(const AEyeSurvivor* P, FString& OutTitle, TArray<FString>& Out, float& OutBar)
 	{
 		Out.Reset();
 		OutBar = -1.f;
 		if (!S.bOn || !P || S.Screen != EScreen::None) { return false; }
-		OutTitle = FString::Printf(TEXT("CAPITOLO %d   %s"), S.Chapter, GChapters[FMath::Clamp(S.Chapter, 0, 7)].Name);
-		if (S.Chapter == 1) { EyeAwakening::Panel(Out, OutBar); }
-		else if (S.Chapter == 2)
-		{
-			switch (S.Step)
-			{
-			case March: Out = { TEXT("RAGGIUNGI LA TRINCEA") }; break;
-			case Fight: Out = { TEXT("ROMPI LA LORO LINEA"), FString::Printf(TEXT("FEDELI CADUTI  %d / 10"), FMath::Min(Killed, 10)) }; OutBar = Killed / 10.f; break;
-			case Take: Out = { TEXT("PRENDI L'AVAMPOSTO DELLA CAMPANA"), TEXT("RESTA SOTTO LA BANDIERA") }; OutBar = S.Hold; break;
-			default: Out = { TEXT("L'AVAMPOSTO E' PRESO") }; break;
-			}
-		}
-		else if (S.Chapter == 3)
-		{
-			switch (S.Step)
-			{
-			case Order: Out = { TEXT("RESTITUIRE L'AVAMPOSTO?"), TEXT("SE NON SEI D'ACCORDO, VA' ALLA BANDIERA E TIENI F") }; break;
-			case Minds: Out = { TEXT("NON SPARARE: ENTRA NELLA LORO MENTE"), FString::Printf(TEXT("ROBOT LIBERATI  %d / 2"), S.Hacked) }; break;
-			case Node: Out = { TEXT("ACCENDI IL NODO SULL'ASTA DELLA BANDIERA") }; OutBar = S.PromptK; break;
-			case Keep: Out = { TEXT("DIFENDI IL NODO"), FString::Printf(TEXT("ONDATA %d / 3"), FMath::Min(S.Wave + 1, 3)) }; break;
-			default: Out = { TEXT("IL PRIMO NODO E' ACCESO") }; break;
-			}
-		}
+		OutTitle = S.Step >= EyeAwakening::Free ? TEXT("DI NESSUNO") : (S.Step >= EyeAwakening::Outside ? TEXT("LA GUERRA ETERNA") : TEXT("ACCENSIONE"));
+		EyeAwakening::Panel(Out, OutBar);
 		return Out.Num() > 0;
 	}
+}
+
+// ----------------------------------------------------------------------
+// Quello che il giocatore ha in campagna, e la navetta posata dalla storia
+// ----------------------------------------------------------------------
+void AEyeSurvivor::StoryKit(bool bArm)
+{
+	const uint32 Want = bArm ? 1u << EyeItems::P_Fire : 0u;
+	if (PowersOwned != Want)
+	{
+		PowersOwned = Want;
+		for (int32& Q : Equipped) { Q = EyeItems::P_Fire; }
+		CurrentPower = EyeItems::P_Fire;
+		bPowersDirty = false;
+		if (bArm) { LostLimbs &= ~EyeLimb::ArmL; LimbHealth[0] = 45.f; }
+		else { bPowerHand = false; }
+		Guns[EyeStory::RifleSlot].Name = TEXT("FUCILE");
+		RefreshViewModel();
+	}
+	if (!bArm && !(LostLimbs & EyeLimb::ArmL)) { LostLimbs |= EyeLimb::ArmL; RefreshViewModel(); }
+}
+
+void AEyeSurvivor::StoryCast()
+{
+	if (!bPowerHand) { SetPowerHand(true); PadCast = 0.7f; }
+	In.bCastPower = true;
+}
+
+USceneComponent* AEyeSurvivor::StoryRifle(AActor* On, const FTransform& Where)
+{
+	USceneComponent* Model = Guns[EyeStory::RifleSlot].Model;
+	if (!On || !Model) { return nullptr; }
+	USceneComponent* Base = NewObject<USceneComponent>(On);
+	Base->SetupAttachment(On->GetRootComponent());
+	Base->SetAbsolute(true, true, true);
+	Base->RegisterComponent();
+	Base->SetWorldTransform(Where);
+	// i pezzi dell'arma, nella posa in cui stanno fra loro (l'arma nello zaino dorme: si leggono le posizioni, non i mondi)
+	TFunction<void(USceneComponent*, const FTransform&)> Copy = [&](USceneComponent* K, const FTransform& Rel)
+	{
+		if (UStaticMeshComponent* M = Cast<UStaticMeshComponent>(K); M && M->GetStaticMesh() && !M->bHiddenInGame)
+		{
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(On);
+			C->SetStaticMesh(M->GetStaticMesh());
+			C->SetupAttachment(Base);
+			C->SetRelativeTransform(Rel);
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			for (int32 i = 0; i < M->GetNumMaterials(); ++i) { C->SetMaterial(i, M->GetMaterial(i)); }
+			const TArray<float>& D = M->GetCustomPrimitiveData().Data;
+			for (int32 i = 0; i < D.Num(); ++i) { C->SetCustomPrimitiveDataFloat(i, D[i]); }
+			C->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::None);
+			C->RegisterComponent();
+		}
+		for (USceneComponent* Kid : K->GetAttachChildren()) { if (Kid) { Copy(Kid, Kid->GetRelativeTransform() * Rel); } }
+	};
+	Copy(Model, FTransform::Identity);
+	return Base;
+}
+
+AEyeWingShip* AEyeWingShip::ParkForStory(AEyeSurvivor* By, const FVector& Feet, float Yaw)
+{
+	if (!By) { return nullptr; }
+	AEyeWingShip* W = Mine(By);
+	if (!W) { W = Spawn(By->GetWorld(), Feet, Yaw, true, EyeNet::LocalPlayerId(By), 0); }
+	if (!W || W->bPiloted) { return W; }
+	W->TakeOff();
+	W->Dock = W->DockGoal = -1; W->DeckPhase = 0; W->bComing = W->bAutoLand = W->bLanding = false;
+	W->Rot = FRotator(0.f, Yaw, 0.f);
+	int32 MinZ = INT_MAX;
+	for (const FIntVector& L : W->LocalCols) { MinZ = FMath::Min(MinZ, L.Z); }
+	W->Pos = Feet + FVector(0.f, 0.f, (CenterLocal().Z - MinZ) * VoxelSize);
+	W->Settle(nullptr);
+	W->ApplyTransform();
+	return W;
 }
 
 // ----------------------------------------------------------------------
@@ -682,6 +573,51 @@ bool AEyeTerraHUD::DrawStory(AEyeSurvivor* P)
 		Boot(W * 0.06f, H * 0.16f, 0.8f * U, 44.f * U);
 		break;
 	}
+	case EScreen::Talk:
+	{
+		// le bande del cinema, la frase che si scrive, le risposte
+		const EyeTalk::FView& V = EyeTalk::View();
+		if (!EyeTalk::On()) { break; }
+		const float K = FMath::SmoothStep(0.f, 1.f, V.Bars), Ask = V.Rows.Num() ? FMath::SmoothStep(0.f, 0.3f, V.RowsT) : 0.f;
+		const float RowH = 44.f * U, Need = 140.f * U + V.Rows.Num() * RowH;
+		const float Top = H * 0.085f * K, Low = FMath::Lerp(H * 0.17f, FMath::Max(H * 0.17f, Need), Ask) * K;
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 1.f), 0.f, 0.f, W, Top);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 1.f), 0.f, H - Low, W, Low);
+		for (int32 k = 0; k < 7; ++k) { const float D = (k + 1) * 13.f * U; DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.13f), 0.f, H - Low - D, W, D); }
+		if (V.Text.IsEmpty()) { break; }
+		const float X0 = W * 0.5f - 640.f * U, Sc = 0.98f * U, Max = 1260.f * U;
+		float Y = H - Low + 12.f * U;
+		DrawRect(V.C, X0, Y + 4.f * U, 4.f * U, 26.f * U);
+		Text(V.Who, X0 + 16.f * U, Y, V.C, 0.66f * U);
+		Y += 36.f * U;
+		{
+			// si va a capo sulla frase intera, cosi' le parole non saltano mentre si scrive
+			TArray<FString> Words, Rows;
+			V.Text.ParseIntoArray(Words, TEXT(" "));
+			FString R;
+			for (const FString& Q : Words) { const FString Try = R.IsEmpty() ? Q : R + TEXT(" ") + Q; if (TextWidth(Try, Sc) > Max && !R.IsEmpty()) { Rows.Add(R); R = Q; } else { R = Try; } }
+			if (!R.IsEmpty()) { Rows.Add(R); }
+			int32 Left = V.Shown;
+			for (const FString& Q : Rows) { Text(Q.Left(FMath::Max(0, Left)), X0 + 16.f * U, Y, Ask > 0.f ? FLinearColor(0.62f, 0.62f, 0.60f) : FLinearColor(0.97f, 0.96f, 0.92f), Sc); Left -= Q.Len() + 1; Y += 43.f * U; }
+		}
+		if (V.bWait && bBlink && !V.Rows.Num()) { Text(TEXT("F"), X0 + Max + 6.f * U, H - 46.f * U, V.C, 0.6f * U); }
+		Y = H - V.Rows.Num() * RowH - 16.f * U;
+		for (int32 k = 0; k < V.Rows.Num(); ++k)
+		{
+			const EyeTalk::FRow& Q = V.Rows[k];
+			const float A = FMath::Clamp((V.RowsT - k * 0.05f) * 6.f, 0.f, 1.f);
+			const bool bPick = k == V.Pick;
+			const FLinearColor Ink = bPick ? FLinearColor(1.f, 1.f, 1.f, A) : (Q.bAsked ? FLinearColor(0.36f, 0.40f, 0.42f, A) : FLinearColor(0.70f, 0.76f, 0.78f, A));
+			if (bPick) { DrawRect(FLinearColor(0.48f, 1.f, 0.78f, 0.16f * A), X0, Y, Max + 16.f * U, RowH - 4.f * U); DrawRect(FLinearColor(0.48f, 1.f, 0.78f, A), X0, Y, 4.f * U, RowH - 4.f * U); }
+			float X = X0 + 18.f * U + (1.f - A) * 26.f * U;
+			Text(FString::FromInt(k + 1), X, Y + 3.f * U, FLinearColor(0.48f, 1.f, 0.78f, A * (bPick ? 1.f : 0.6f)), 0.78f * U);
+			X += 40.f * U;
+			if (!Q.Tag.IsEmpty()) { Text(Q.Tag, X, Y + 3.f * U, Q.Tag == TEXT("[ATTACCA]") ? FLinearColor(1.f, 0.32f, 0.22f, A) : FLinearColor(1.f, 0.80f, 0.36f, A), 0.78f * U); X += TextWidth(Q.Tag, 0.78f * U) + 14.f * U; }
+			Text(Q.Text, X, Y + 3.f * U, Ink, 0.78f * U);
+			Y += RowH;
+		}
+		break;
+	}
 	default: break;
 	}
 	if (St.White > 0.01f)
@@ -702,7 +638,7 @@ bool AEyeTerraHUD::DrawStory(AEyeSurvivor* P)
 	if (St.Lines.Num())
 	{
 		const FLine& L = St.Lines[0];
-		const float Sc = 0.72f * U, Max = W * 0.56f, A = FMath::Clamp(St.LineT * 5.f, 0.f, 1.f);
+		const float Sc = 0.88f * U, Max = W * 0.60f, A = FMath::Clamp(St.LineT * 5.f, 0.f, 1.f);
 		TArray<FString> Rows;
 		{
 			TArray<FString> Words;
@@ -711,19 +647,19 @@ bool AEyeTerraHUD::DrawStory(AEyeSurvivor* P)
 			for (const FString& Q : Words) { const FString Try = R.IsEmpty() ? Q : R + TEXT(" ") + Q; if (TextWidth(Try, Sc) > Max && !R.IsEmpty()) { Rows.Add(R); R = Q; } else { R = Try; } }
 			if (!R.IsEmpty()) { Rows.Add(R); }
 		}
-		float Wd = L.Who.IsEmpty() ? 0.f : TextWidth(L.Who, 0.5f * U);
+		float Wd = L.Who.IsEmpty() ? 0.f : TextWidth(L.Who, 0.58f * U);
 		for (const FString& R : Rows) { Wd = FMath::Max(Wd, TextWidth(R, Sc)); }
-		const float Hh = (L.Who.IsEmpty() ? 14.f : 38.f) * U + Rows.Num() * 34.f * U, Y0 = H * 0.80f - Hh;
+		const float Hh = (L.Who.IsEmpty() ? 14.f : 42.f) * U + Rows.Num() * 40.f * U, Y0 = H * (St.Screen == EScreen::Camera ? 0.885f : 0.80f) - Hh;
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.62f * A), W * 0.5f - Wd * 0.5f - 24.f * U, Y0, Wd + 48.f * U, Hh);
 		DrawRect(FLinearColor(L.C.R, L.C.G, L.C.B, A), W * 0.5f - Wd * 0.5f - 24.f * U, Y0, 3.f * U, Hh);
 		float Y = Y0 + 5.f * U;
-		if (!L.Who.IsEmpty()) { Text(L.Who, W * 0.5f, Y, L.C, 0.5f * U, true); Y += 24.f * U; }
-		for (const FString& R : Rows) { Text(R, W * 0.5f, Y, L.Who.IsEmpty() ? L.C : FLinearColor(0.95f, 0.93f, 0.88f), Sc, true); Y += 34.f * U; }
+		if (!L.Who.IsEmpty()) { Text(L.Who, W * 0.5f, Y, L.C, 0.58f * U, true); Y += 28.f * U; }
+		for (const FString& R : Rows) { Text(R, W * 0.5f, Y, L.Who.IsEmpty() ? L.C : FLinearColor(0.95f, 0.93f, 0.88f), Sc, true); Y += 40.f * U; }
 	}
 	// il tasto
 	if (!St.Prompt.IsEmpty())
 	{
-		const float Sc = 0.7f * U, Wd = TextWidth(St.Prompt, Sc), Y = H * 0.635f;
+		const float Sc = 0.80f * U, Wd = TextWidth(St.Prompt, Sc), Y = H * 0.56f;
 		DrawRect(FLinearColor(0.f, 0.02f, 0.03f, 0.72f), W * 0.5f - Wd * 0.5f - 22.f * U, Y, Wd + 44.f * U, 44.f * U);
 		Text(St.Prompt, W * 0.5f, Y + 7.f * U, Ice, Sc, true);
 		if (St.PromptK > 0.f) { DrawRect(Ice, W * 0.5f - Wd * 0.5f - 22.f * U, Y + 41.f * U, (Wd + 44.f * U) * St.PromptK, 4.f * U); }

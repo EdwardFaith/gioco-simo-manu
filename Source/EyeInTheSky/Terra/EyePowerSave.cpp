@@ -2,6 +2,7 @@
 // Stanno in GameUserSettings.ini (sezione EyeInTheSky) come la classe e le armi: PowerXP, PowerLevel, e StartPower0..3, gli stessi
 // dell'editor del personaggio (cosi' menu e gioco dicono sempre la stessa cosa). NUOVA PARTITA li azzera (SEyeMenu::ResetProgress).
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeStory.h"
 #include "Terra/EyeTerraItems.h"
 #include "Engine/World.h"
 #include "HAL/PlatformMisc.h"
@@ -23,7 +24,7 @@ void AEyeSurvivor::SavePowers()
 {
 	bPowersDirty = false;
 	PowerSaveTimer = 0.f;
-	if (!PowerSaveOn() || !bChoicesApplied) { return; }   // mai prima di averli letti: si scriverebbero degli zeri
+	if (!PowerSaveOn() || !bChoicesApplied || EyeStory::Active()) { return; }   // (Claude di Manu) in campagna c'e' un potere solo: non sono i tuoi scelti. E mai prima di averli letti: si scriverebbero degli zeri
 	FString L;
 	for (int32 p = 0; p < EyeItems::P_Num; ++p) { L += FString::Printf(TEXT("%.1f,"), PowerXP[p]); }
 	GConfig->SetString(PowerSection, TEXT("PowerXP"), *L, GGameUserSettingsIni);

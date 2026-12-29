@@ -1,5 +1,6 @@
 // EYE IN THE SKY - I COLOSSI: che fanno, come si guidano, la rete. Vedi EyeGiant.h (il corpo e la posa: EyeGiantBody.cpp).
 #include "Terra/EyeGiant.h"
+#include "Terra/EyeStory.h"   // (Claude di Manu) in campagna non sei di nessuno: SideOf
 #include "Terra/EyePad.h"
 #include "Terra/EyeMotion.h"
 #include "Terra/EyeBeast.h"
@@ -163,7 +164,7 @@ void AEyeGiant::Tick(float DeltaSeconds)
 	}
 	// (Claude di Manu) si sale solo sui colossi della PROPRIA fazione (F ai piedi): i mezzi dei nemici non si guidano
 	{
-		const bool bNear = P->GetFaction() == Faction && !P->IsRiding() && !P->IsDead() && !P->IsInMenu() && FVector::Dist2D(P->GetActorLocation(), GetActorLocation()) < GetReach();
+		const bool bNear = EyeStory::SideOf(P) == Faction && !P->IsRiding() && !P->IsDead() && !P->IsInMenu() && FVector::Dist2D(P->GetActorLocation(), GetActorLocation()) < GetReach();
 		PromptCool -= Dt;
 		if (bNear && PromptCool <= 0.f) { PromptCool = 0.5f; P->ShowMessage(TEXT("[F] SALI NELLA TESTA DEL COLOSSO E GUIDALO"), 0.6f); }
 		if (bNear && MyPC && MyPC->WasInputKeyJustPressed(EKeys::F))
@@ -186,7 +187,7 @@ void AEyeGiant::Tick(float DeltaSeconds)
 		return;
 	}
 	FVector Loc = GetActorLocation();
-	const bool bFriendly = P->GetFaction() == Faction;
+	const bool bFriendly = EyeStory::SideOf(P) == Faction;
 	PreyTimer -= Dt;
 	if (PreyTimer <= 0.f) { PreyTimer = 1.5f; Prey = ChoosePrey(P, bFriendly); }
 	AActor* Tgt = Prey.Get();
@@ -620,7 +621,7 @@ void AEyeGiant::TickPuppet(float Dt, AEyeSurvivor* P, APlayerController* PC)
 	if (bStepping) { Smash(Dt, 1.f, this); }   // (Claude di Manu) chi ospita rompe per chi e' entrato e guida
 	// salire nella testa: spento (o dei Fnord e tu sei Fnord) e nessuno lo guida
 	if (!bPuppet || !P || !PC || RemotePilotId >= 0) { return; }   // solo chi e' della sua fazione
-	const bool bNear = P->GetFaction() == Faction && !P->IsRiding() && !P->IsDead() && !P->IsInMenu() && FVector::Dist2D(P->GetActorLocation(), GetActorLocation()) < GetReach();
+	const bool bNear = EyeStory::SideOf(P) == Faction && !P->IsRiding() && !P->IsDead() && !P->IsInMenu() && FVector::Dist2D(P->GetActorLocation(), GetActorLocation()) < GetReach();
 	PromptCool -= Dt;
 	if (bNear && PromptCool <= 0.f) { PromptCool = 0.5f; P->ShowMessage(TEXT("[F] SALI NELLA TESTA DEL COLOSSO E GUIDALO"), 0.6f); }
 	if (bNear && PC->WasInputKeyJustPressed(EKeys::F))

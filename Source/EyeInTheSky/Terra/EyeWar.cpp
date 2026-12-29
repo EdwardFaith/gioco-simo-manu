@@ -1062,7 +1062,7 @@ void AEyeWar::UpdateNews(AEyeSurvivor* Me)
 		bChanged = true;
 		const FPoint& Pt = L->Points[p];
 		const FCityInfo& CI = L->Cities[Pt.City];
-		if (FVector::Dist2D(Pt.Feet(), At) < CI.BattleRadius() + 30000.f)
+		if (!EyeStory::Active() && FVector::Dist2D(Pt.Feet(), At) < CI.BattleRadius() + 30000.f)   // (Claude di Manu) in campagna no
 		{
 			EyeLiveFront::Point(this, p, O[p], LastOwners[p]);
 			FString Msg;
@@ -1082,7 +1082,7 @@ void AEyeWar::UpdateNews(AEyeSurvivor* Me)
 		if (Now == LastCityOwner[c]) { continue; }
 		const int32 Was = LastCityOwner[c];
 		LastCityOwner[c] = Now;
-		if (Now < 0) { continue; }
+		if (Now < 0 || EyeStory::Active()) { continue; }
 		const FCityInfo& CI = L->Cities[c];
 		FString Msg;
 		if (Now == Mine) { Msg = FString::Printf(TEXT("%s (%s) E' VOSTRA: IL GOVERNO E LE ARMATE SONO DEI %s"), *CI.Name, *Planet(CI.Planet).Name, SideName(Now)); }

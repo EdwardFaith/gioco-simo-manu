@@ -3,6 +3,7 @@
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeSurvivor.h"
+#include "Terra/EyeStory.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeTerraFX.h"
 #include "Net/EyeNetTypes.h"
@@ -159,7 +160,7 @@ namespace EyeBleeding
 	{
 		Out.Reset();
 		OutBar = -1.f;
-		if (!P || P->IsDead()) { return false; }
+		if (!P || P->IsDead() || EyeStory::Active()) { return false; }   // (Claude di Manu) in campagna no
 		const uint8 L = P->GetLostLimbs() & AllLimbs;
 		static const TCHAR* Names[4] = { TEXT("BRACCIO SINISTRO"), TEXT("BRACCIO DESTRO"), TEXT("GAMBA SINISTRA"), TEXT("GAMBA DESTRA") };
 		FString Miss;

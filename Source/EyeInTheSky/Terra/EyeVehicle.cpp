@@ -1,4 +1,5 @@
 #include "Terra/EyeVehicle.h"
+#include "Terra/EyeStory.h"   // (Claude di Manu) in campagna non sei di nessuno: SideOf
 #include "Terra/EyeConvoy.h"
 #include "Terra/EyeCityShield.h"
 #include "Terra/EyeClassWork.h"
@@ -474,7 +475,7 @@ int32 AEyeVehicle::OwnerSide() const
 bool AEyeVehicle::MayUse(const AEyeSurvivor* P) const
 {
 	const int32 Side = OwnerSide();
-	return P && (Side < 0 || Side > 2 || (int32)P->GetFaction() == Side);
+	return P && (Side < 0 || Side > 2 || EyeStory::SideOf(P) == Side);
 }
 
 void AEyeVehicle::Enter(AEyeSurvivor* P)
@@ -1879,7 +1880,7 @@ bool AEyeVehicle::IsArmyEnemyOf(uint8 OtherTeam, bool bOtherHostileToPlayer) con
 		if (EyeTeam::IsFaction(ArmyTeam))
 		{
 			const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
-			return bArmyHostile && (!Me || Me->GetFaction() != ArmyTeam - EyeTeam::FactionFirst);
+			return bArmyHostile && (!Me || EyeStory::SideOf(Me) != ArmyTeam - EyeTeam::FactionFirst);
 		}
 		return bArmyHostile;
 	}
@@ -1917,7 +1918,7 @@ void AEyeVehicle::ArmyDrive(float Dt, float& OutThr, float& OutSteer)
 		for (AEyeSurvivor* Pl : Players)
 		{
 			if (!Pl || Pl->IsDead()) { continue; }
-			const bool bFoe = EyeTeam::IsFaction(ArmyTeam) ? (bArmyHostile && Pl->GetFaction() != ArmyTeam - EyeTeam::FactionFirst) : bArmyHostile;
+			const bool bFoe = EyeTeam::IsFaction(ArmyTeam) ? (bArmyHostile && EyeStory::SideOf(Pl) != ArmyTeam - EyeTeam::FactionFirst) : bArmyHostile;
 			if (!bFoe) { continue; }
 			const float D = FVector::Dist(Pl->GetActorLocation(), Pos) * 1.1f;
 			if (D < BestD) { BestD = D; Best = Pl; }

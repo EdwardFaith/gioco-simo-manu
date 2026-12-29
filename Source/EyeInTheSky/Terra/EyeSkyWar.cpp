@@ -1,4 +1,5 @@
 #include "Terra/EyeSkyWar.h"
+#include "Terra/EyeStory.h"   // (Claude di Manu) in campagna non sei di nessuno: SideOf
 namespace EyeHullPhotos { void Tick(AEyeSkyWar* Sky, class AEyeSurvivor* Me, float Dt); }
 #include "Terra/EyeCityShield.h"
 #include "Terra/EyeWar.h"
@@ -2861,7 +2862,7 @@ void AEyeSkyWar::UpdateTurrets(float Dt, int32 i)
 	TArray<FApproach, TInlineAllocator<8>> Near;
 	for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
 	{
-		if (It->IsDead() || It->GetFaction() == C.Side) { continue; }
+		if (It->IsDead() || EyeStory::SideOf(*It) == C.Side) { continue; }
 		AEyeWingShip* Wing = AEyeWingShip::PilotedBy(*It);
 		const FVector At = Wing ? Wing->GetPos() : It->GetActorLocation() + FVector(0.f, 0.f, 95.f);
 		if (C.bBase && !Wing && FVector::Dist2D(At, C.BaseAt) > 16000.f) { continue; }   // (Claude di Manu) da casa base difende il campo: non spara fin dentro la citta'

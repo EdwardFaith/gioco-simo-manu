@@ -224,6 +224,10 @@ void AEyeWar::BaseTest(float Dt, AEyeSurvivor* Me)
 			FVector Sk;
 			const FVector In = Feet + FVector(0.f, 0.f, 500.f), Ex = Feet + Out * (Pt.Half + 3000.f) + FVector(0.f, 0.f, 500.f);
 			Say(ShieldHit(this, Ex, In, Sk) && !ShieldHit(this, In, Ex, Sk), TEXT("i colpi da fuori si fermano, da dentro escono"));
+			{
+				const int32 Boss = EyeConquest::PointOwner(this, Pt0);
+				Say(!ShieldHit(this, Ex, In, Sk, Boss) && ShieldHit(this, Ex, In, Sk, (Boss + 1) % 3), TEXT("chi e' della casa spara attraverso la sua cupola, gli altri no"));
+			}
 			// i mezzi no; il generatore sta nella sala: rotto quello, giu' lo scudo
 			{ const FVector Rim = Feet + Out * (EyeBase::ShieldOf(Si.Size).X + 900.f); FVector Go = Feet + Out * EyeBase::ShieldOf(Si.Size).X * 0.8f, Foot = Go; Say(EyeCityShield::Wall(this, Rim, Go, 400.f, F, true) && !EyeCityShield::Wall(this, Rim, Foot, 60.f, F, true), TEXT("i mezzi restano fuori, a piedi si passa")); }
 			{

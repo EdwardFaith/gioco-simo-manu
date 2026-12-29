@@ -178,6 +178,8 @@ public:
 	void DebugTearArm() { for (int32 i = 0; i < Parts.Num(); ++i) { if (Parts[i].Name == TEXT("arm_l")) { Detach(i, FVector(0, -1, 0.3f), 300.f); return; } } }
 	void SetPost(const FVector& InPost, float InYaw, bool bInHold, bool bUrgent = false) { Post = InPost; PostYaw = InYaw; bPost = true; bHoldPost = bInHold; bHomeSet = false; bUrgentPost = bUrgent; }   // bUrgent (costruzioni): ci va anche se vede un nemico (una carica da togliere), e spara andando
 	void ClearPost() { bPost = false; }
+	/** (Claude di Manu) nei dialoghi: si gira a guardarti. */
+	void FaceTo(float InYaw, float Dt) { PostYaw = InYaw; Yaw = FMath::FInterpTo(Yaw, Yaw + FRotator::NormalizeAxis(InYaw - Yaw), Dt, 7.f); }
 	bool HasPost() const { return bPost; }
 	bool IsHoldingPost() const { return bPost && bHoldPost; }
 	/** Diventa un UOMO TESCHIO: teschio al posto della faccia, costole sul petto, ostile a tutti. */

@@ -10,6 +10,7 @@
 //  - gli OPERAI di chi la tiene la rifanno blocco per blocco, e rialzano lo scudo e rifanno la contraerea.
 // Chi ospita decide tutto (SyncBases, LiveBarracks, CaptureTick); gli altri ricevono i blocchi e lo stato (FEyeNetConquest).
 #include "Terra/EyeWar.h"
+#include "Terra/EyeStory.h"   // (Claude di Manu) in campagna non sei di nessuno: SideOf
 #include "Terra/EyeFieldProps.h"
 #include "Terra/EyeHorde.h"
 #include "Terra/EyeConquest.h"
@@ -32,6 +33,8 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeWingShip.h"
 #include "Terra/EyeVehicle.h"
+#include "Terra/EyeTerraEnemy.h"
+#include "Space/EyeSpacePirates.h"
 #include "Core/EyeAssets.h"
 #include "Core/EyeMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -397,8 +400,20 @@ bool AEyeWar::FlakHeld(int32 Point, int32 K) const
 // ----------------------------------------------------------------------
 // LO SCUDO E' A SENSO UNICO, per tutti: pallottole, cannonate, granate, scoppi. Il tratto A-B entra da fuori in una cupola accesa?
 // ----------------------------------------------------------------------
-bool AEyeWar::ShieldHit(const UObject* Ctx, const FVector& A, const FVector& B, FVector& Out)
+int32 AEyeWar::BoomSide = -1;
+int32 AEyeWar::ShotSide(const AActor* Who)
 {
+	if (const AEyeVehicle* V = Cast<AEyeVehicle>(Who)) { return V->SideNow(); }
+	if (const AEyeSurvivor* P = Cast<AEyeSurvivor>(Who)) { return EyeStory::SideOf(P); }
+	if (const AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Who)) { return E->GetSoldierFaction(); }
+	if (const AEyeSpacePirateShip* S = Cast<AEyeSpacePirateShip>(Who)) { return S->GetFaction(); }
+	return -1;
+}
+
+bool AEyeWar::ShieldHit(const UObject* Ctx, const FVector& A, const FVector& B, FVector& Out, int32 Side)
+{
+	if (Side < 0) { Side = ShotSide(Cast<AActor>(Ctx)); }
+	if (Side < 0) { Side = BoomSide; }
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx);
 	const FLayout* L = EyeConquest::Get(Ctx);
 	if (!W || !L) { return false; }
@@ -412,7 +427,7 @@ bool AEyeWar::ShieldHit(const UObject* Ctx, const FVector& A, const FVector& B, 
 		const FIntVector V = AEyeVoxelWorld::ToVoxel(P);
 		const int32 Pt = EyeBase::PointAt(W->GetGen(), V.X, V.Y, 1);
 		if (Pt < 0 || !Sites.IsValidIndex(Pt) || !L->Points.IsValidIndex(Pt) || Pt == Was) { continue; }
-		if (!EyeConquest::IsShielded(Ctx, Pt)) { Was = Pt; continue; }
+		if (!EyeConquest::IsShielded(Ctx, Pt) || (Side >= 0 && EyeConquest::PointOwner(Ctx, Pt) == Side)) { Was = Pt; continue; }   // la sua cupola non ferma i suoi colpi
 		const FVector2D Sz = EyeBase::ShieldOf(Sites[Pt].Size);
 		const FTransform X(FRotator(0.f, L->Points[Pt].BarracksYaw, 0.f), L->Points[Pt].BarracksFeet());
 		const FVector La = X.InverseTransformPositionNoScale(A), Lp = X.InverseTransformPositionNoScale(P);
@@ -440,7 +455,7 @@ bool AEyeWar::ShieldBoom(const UObject* Ctx, FVector& Center, const AActor* Caus
 	const bool bBody = Cause && Cause->IsA(APawn::StaticClass());
 	const FVector From = bBody ? Cause->GetActorLocation() + FVector(0.f, 0.f, 100.f) : Center + (Center - Base).GetSafeNormal2D() * 6000.f + FVector(0.f, 0.f, 3000.f);
 	FVector Skin;
-	if (!ShieldHit(Ctx, From, Center, Skin)) { return false; }
+	if (!ShieldHit(Ctx, From, Center, Skin, ShotSide(Cause))) { return false; }
 	Center = Skin + (From - Skin).GetSafeNormal() * 40.f;
 	return true;
 }

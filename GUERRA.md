@@ -25,6 +25,8 @@ I numeri segnati con (*) li ho messi io come punto di partenza: si cambiano prov
   le risorse: li' si rinasce, da li' partono i rinforzi, li' si parcheggiano i carri. Caduto il nucleo, entra tutto.
 - **Lo scudo della citta'** ferma attrezzature, veicoli, navette, navi, incrociatori, colossi e mostri. **I soldati a piedi passano sempre**,
   giocatori e computer, di tutte le parti.
+- **Dal proprio scudo si spara fuori** (Manu, 29 dicembre): torrette, mezzi e soldati della fazione che lo tiene ci sparano attraverso, quelli delle altre no.
+  Vale per la cupola della citta' e per quella delle caserme.
 - **Trincea presa** = i tuoi rinascono li'. Chi difende puo' riprendersela: il fronte va avanti e indietro.
 - **Riparare**: se chi difende riprende la zona del nucleo, i suoi operai lo ricostruiscono e lo scudo torna (*: 90 secondi con otto operai).
 

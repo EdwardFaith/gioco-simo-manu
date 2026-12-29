@@ -1688,7 +1688,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	}
 	In.bMedkit = Press(EKeys::H);
 	// (Claude di Simo) IL RICHIAMO: K tenuto 3 secondi (premuto e lasciato resta "chiama la nave")
-	if (Down(EKeys::K) && !bDead && RecallHold >= 0.f)
+	if (Down(EKeys::K) && !bDead && RecallHold >= 0.f && !EyeStory::Active())   // (Claude di Manu) la campagna: non hai una capitale
 	{
 		RecallHold += Dt;
 		if (RecallHold > 0.5f && RecallHold < 3.f) { ShowMessage(FString::Printf(TEXT("FARO DI RICHIAMO DELLA FAZIONE: TIENI K ANCORA %.0f S PER TORNARE ALLA CAPITALE"), FMath::CeilToFloat(3.f - RecallHold)), 0.3f); }
@@ -1703,7 +1703,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	{
 		if (QHeld < 0.f) { QHeld = 0.f; }
 		QHeld += GetWorld()->GetDeltaSeconds();
-		if (QHeld > 0.22f && !bPowerWheelOpen) { bPowerWheelOpen = true; PowerWheelAim = FVector2D::ZeroVector; PowerWheelPick = -1; }
+		if (QHeld > 0.22f && !bPowerWheelOpen && !EyeStory::Active()) { bPowerWheelOpen = true; PowerWheelAim = FVector2D::ZeroVector; PowerWheelPick = -1; }
 	}
 	else if (QHeld >= 0.f)
 	{
@@ -1713,7 +1713,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	}
 	// (Claude di Simo) T: un tocco = il potere dopo; tenuto = LA RUOTA DEI VEICOLI della fazione
 	In.bNextPower = false;
-	if (Down(EKeys::T) && !bDead && !bRiding && !GetDriving() && !GetPassengerOf() && !AEyeTerraSpace::OwnsHelmKeys(this))
+	if (Down(EKeys::T) && !bDead && !EyeStory::Active() && !bRiding && !GetDriving() && !GetPassengerOf() && !AEyeTerraSpace::OwnsHelmKeys(this))
 	{
 		CarHeld = FMath::Max(CarHeld, 0.f) + GetWorld()->GetDeltaSeconds();
 		if (CarHeld > 0.22f && !bCarWheel) { bCarWheel = true; CarAim = FVector2D::ZeroVector; CarPick = -1; }
@@ -1746,7 +1746,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	In.bReload = Press(EKeys::R);
 	In.bKick = Press(EKeys::E) || Press(EKeys::ThumbMouseButton);
 	In.bKickHeld = Down(EKeys::E) || Down(EKeys::ThumbMouseButton);
-	if (Press(EKeys::U) && !IsInMenu() && !IsRiding() && !(AEyeTerraBase::Get(this) && AEyeTerraBase::Get(this)->IsFlying())) { if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Call(!Bot->IsCalled()); } }   // (Claude di Simo) il compagno di fazione: chiama / manda via
+	if (Press(EKeys::U) && !EyeStory::Active() && !IsInMenu() && !IsRiding() && !(AEyeTerraBase::Get(this) && AEyeTerraBase::Get(this)->IsFlying())) { if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->Call(!Bot->IsCalled()); } }   // (Claude di Simo) il compagno di fazione: chiama / manda via
 	const bool bHandsFree = !bRiding && !GetDriving() && !GetPassengerOf() && !AEyeTerraSpace::OwnsHelmKeys(this);
 	In.bAbility = bWar ? Press(EKeys::Q) && bHandsFree : Press(EKeys::P) && !bRiding;
 	In.bThirdKey = Press(EKeys::V) && !bRiding;   // (Manu) V: terza / prima persona a piedi
@@ -1831,13 +1831,13 @@ void AEyeSurvivor::ReadInput(float Dt)
 	// LA MANO DEL POTERE: al posto dell'arma; tasto destro (o sinistro) lancia, la rotella cambia potere, 1-8 riprendono l'arma
 	if (bPowerHand && !bWheelOpen && !bPowerWheelOpen && !bCarWheel)
 	{
-		if (In.SelectWeapon >= 0) { SetPowerHand(false); }
+		if (In.SelectWeapon >= 0 && !EyeStory::HandOnly()) { SetPowerHand(false); }   // (Claude di Manu) la campagna
 		// (Edward) il tasto SINISTRO e' sempre lo sparo: con la mano del potere alzata riprende l'arma
 		// (l'utente non riusciva piu' a sparare); il potere si lancia col DESTRO
-		else if (Press(EKeys::LeftMouseButton)) { SetPowerHand(false); In.bAim = false; }
+		else if (Press(EKeys::LeftMouseButton) && !EyeStory::HandOnly()) { SetPowerHand(false); In.bAim = false; }
 		else
 		{
-			In.bCastPower = Press(EKeys::RightMouseButton);
+			In.bCastPower = Press(EKeys::RightMouseButton) || (EyeStory::HandOnly() && Press(EKeys::LeftMouseButton));
 			if (In.Scroll != 0) { In.PowerKey = Equipped[(FMath::Max(EquipSlotOf(CurrentPower), 0) + (In.Scroll > 0 ? 1 : NumEquip - 1)) % NumEquip]; In.Scroll = 0; }
 			In.bFire = In.bFirePressed = In.bAim = false;
 		}
@@ -2120,7 +2120,7 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 		Vel.Z = Under < 150.f ? FMath::Max(Vel.Z, 560.f) : FMath::Min(FMath::Max(Vel.Z, 0.f) + 1500.f * Dt, 340.f);
 	}
 	// SEGUACI: il jetpack (tieni SPAZIO in aria)
-	if (Faction == 0 && !bGround && !bLocked && In.bJump && JetFuel > 0.f && CoyoteTime <= 0.f)
+	if (Faction == 0 && !EyeStory::Active() && !bGround && !bLocked && In.bJump && JetFuel > 0.f && CoyoteTime <= 0.f)
 	{
 		Vel.Z = FMath::Min(Vel.Z + (Gravity + 1100.f) * Dt, 650.f);
 		JetFuel = FMath::Max(0.f, JetFuel - Dt / 2.6f);
@@ -2136,10 +2136,10 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	// (Claude di Simo) IL MOVIMENTO DELLA FAZIONE (il jetpack dei Seguaci ha la precedenza finche' ha carburante)
 	FactionMove = 0;
 	// (Claude di Manu) solo mentre lo si usa davvero (in aria con SPAZIO): prima spegneva sempre l'arrampicata dei Fnord d'assalto
-	const bool bJetOn = Faction == 0 && JetFuel > 0.f && !bGround && In.bJump && CoyoteTime <= 0.f;
+	const bool bJetOn = Faction == 0 && !EyeStory::Active() && JetFuel > 0.f && !bGround && In.bJump && CoyoteTime <= 0.f;
 	if (!bLocked && !bInWater && !bJetOn)
 	{
-		if (Faction == 0 && !bGround && In.bJump && CoyoteTime <= 0.f && Vel.Z < -120.f)
+		if (Faction == 0 && !EyeStory::Active() && !bGround && In.bJump && CoyoteTime <= 0.f && Vel.Z < -120.f)
 		{
 			// SEGUACI: le ali nere si aprono, si plana in avanti
 			Vel.Z = FMath::FInterpTo(Vel.Z, -230.f, Dt, 6.f);
@@ -2633,6 +2633,7 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 	if (bCockpitCam) { TargetFov = FMath::Max(TargetFov, 104.f); }
 	// il cannocchiale del cassero: zoom forte
 	TargetFov = FMath::Lerp(TargetFov, 14.f, Spyglass);
+	TargetFov = EyeStory::Lens(TargetFov);   // (Claude di Manu) i dialoghi della campagna: l'obiettivo si stringe sul viso
 	Fov = FMath::FInterpTo(Fov, TargetFov, Dt, 9.f);
 	Camera->SetFieldOfView(Fov - FeelPunch);   // la vista si stringe sul colpo (HitFeel)
 	// le armi hanno un campo visivo loro: non si deformano correndo, si avvicinano mirando
@@ -4440,7 +4441,7 @@ void AEyeSurvivor::UpdatePowerHand(float Dt)
 void AEyeSurvivor::RefreshViewModel()
 {
 	if (!ViewRoot) { return; }
-	const bool bShow = !Driving.IsValid() && !IsTankGunner() && !bDead && (NoGuns() || !(LostLimbs & EyeLimb::ArmR)) && !bShipEditing && !bSwarm;   // senza braccio destro l'arma e' caduta
+	const bool bShow = !Driving.IsValid() && !IsTankGunner() && !bDead && !EyeStory::Bare() && (NoGuns() || !(LostLimbs & EyeLimb::ArmR)) && !bShipEditing && !bSwarm;   // senza braccio destro l'arma e' caduta
 	ViewRoot->SetVisibility(bShow, false);
 	for (int32 i = 0; i < NumGuns; ++i)
 	{

@@ -31,6 +31,7 @@
 #include "Terra/EyeSolid.h"
 #include "Terra/EyeArmy.h"
 #include "Terra/EyeWar.h"
+#include "Terra/EyeStory.h"
 #include "Terra/EyeVehicle.h"
 #include "Engine/DamageEvents.h"
 #include "Core/EyeAssets.h"
@@ -2059,7 +2060,7 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 			Hint(P, TEXT("BASE SPAZIALE DEI MERCANTI: F PER SCENDERE SULLA PIAZZOLA"), 3.f);
 			return;
 		}
-		if (const AEyeSkyWar* SW = AEyeSkyWar::Get(this))
+		if (const AEyeSkyWar* SW = EyeStory::Active() ? nullptr : AEyeSkyWar::Get(this))   // (Claude di Manu) in campagna nessun incrociatore e' tuo
 		{
 			const int32 Cap = SW->FindCapitalNear(Wing->GetPos(), 45000.f, true);
 			if (Wing->IsDeckBusy()) { return; }

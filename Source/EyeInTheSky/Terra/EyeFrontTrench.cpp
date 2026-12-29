@@ -274,7 +274,12 @@ void EyeFrontline::TrenchTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 				s, (FVector::Dist2D(G->Camp[s], Dome.C) - Dome.R) / 100.f, (FVector::Dist2D(G->Line[s][NumLines - 1], Dome.C) - Dome.R) / 100.f, *Zs, L->Cities[City].City.Ground));
 		}
 		Say(!CityShield(Ctx, City) && !HasCore(Ctx, City) && CityGovernor(Ctx, City) == Neutral && Besieging(Ctx, F), TEXT("la citta' e' dei predoni: niente nucleo e niente scudo, ma le trincee ci sono"));
-		Say(FVector::Dist2D(Me->GetActorLocation(), G->Camp[F]) < 3000.f, TEXT("si parte dal proprio campo"));
+		{
+			// si parte dalla casa base: la zona di sbarco finche' l'incrociatore non e' sceso, poi l'incrociatore
+			int32 CampCity = -1; FVector CampAt = G->Camp[F]; float CampYaw = 0.f; bool bUp = false;
+			const bool bCamp = EyeFrontline::CampOf(Me, -1, CampCity, CampAt, CampYaw, bUp);
+			Say(bCamp && FVector::Dist2D(Me->GetActorLocation(), CampAt) < 3000.f, FString::Printf(TEXT("si parte dalla propria casa base (a %.0f m, dal campo vecchio %.0f m)"), FVector::Dist2D(Me->GetActorLocation(), CampAt) / 100.f, FVector::Dist2D(Me->GetActorLocation(), G->Camp[F]) / 100.f));
+		}
 		Look(G->Line[F][0] + FVector(0.f, 0.f, 200.f));
 		Snap(TEXT("1campo"));
 		Next();

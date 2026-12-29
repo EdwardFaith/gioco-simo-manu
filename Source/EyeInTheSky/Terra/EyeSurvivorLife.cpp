@@ -4,6 +4,7 @@
 #include "Terra/EyeBleeding.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeStory.h"
+#include "Terra/EyeFireBall.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Character.h"
@@ -2389,8 +2390,10 @@ void AEyeSurvivor::UsePower()
 		FVector To = AimPoint(5000.f);
 		if (AEyeTerraEnemy* T = PowerTarget(GetWorld(), Eye, Fwd, FMath::Max(FVector::Dist(Eye, To), 700.f), 0.985f)) { To = T->GetCenter(); }
 		const float Dist = FVector::Dist(Hand, To);
-		if (FX) { FX->Tracer(Hand, To, PC, 6000.f, 14.f); FX->Flash(Hand, PC, 6.f, 400.f, 0.2f); }
-		FireBalls.Add(FVector4(To.X, To.Y, To.Z, Dist / 6000.f));
+		// (Claude di Manu) la palla si vede volare (Terra/EyeFireBall): prima era una riga di luce
+		AEyeFireBall::Launch(this, Hand, To, Dist / 3600.f);
+		if (FX) { FX->Flash(Hand, PC, 6.f, 400.f, 0.2f); }
+		FireBalls.Add(FVector4(To.X, To.Y, To.Z, Dist / 3600.f));
 		if (S) { S->Play2D(TEXT("power_blink"), 0.8f, 0.6f); }
 		break;
 	}
@@ -2559,7 +2562,7 @@ EEyeUse AEyeSurvivor::FindUse(AActor*& OutActor, FIntVector& OutVoxel) const
 	float BestD = 320.f;
 	for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It; ++It)
 	{
-		if (It->IsDead() || It->IsHostile() || !It->IsHuman()) { continue; }
+		if (It->IsDead() || It->IsHostile() || !It->IsHuman() || (EyeStory::Active() && It->ActorHasTag(TEXT("Tregua")))) { continue; }   // (Claude di Manu) con quelli della campagna parla la storia
 		const FVector To = It->GetCenter() + FVector(0, 0, 40) - Eye;
 		const float D = To.Size();
 		if (D < BestD && FVector::DotProduct(To.GetSafeNormal(), Fwd) > 0.8f)
@@ -2732,7 +2735,7 @@ void AEyeSurvivor::Respawn()
 	// (Claude di Simo) LA CONQUISTA: si rinasce al campo o in un punto collegato, scelto sulla piantina
 	FString FrontName;
 	FVector FrontAt; float FrontYaw = 0.f;
-	const bool bFront = EyeFrontline::SpawnSpot(this, FrontAt, FrontYaw, FrontName);
+	const bool bFront = EyeFrontline::SpawnSpot(this, FrontAt, FrontYaw, FrontName) || EyeStory::SpawnSpot(FrontAt, FrontYaw);   // (Claude di Manu) la campagna: vicino a dove sei caduto
 	if (bFront) { At = FrontAt; NewYaw = FrontYaw; bSpaceDeath = false; if (W) { W->Focus = At; } }
 	if (!bSpaceDeath && !bFront)
 	{

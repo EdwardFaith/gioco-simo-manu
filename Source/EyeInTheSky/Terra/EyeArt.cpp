@@ -1,14 +1,17 @@
 // EYE IN THE SKY - (Claude di Simo) la grafica delle fazioni: vedi EyeArt.h.
 #include "Terra/EyeArt.h"
+#include "Terra/EyeStory.h"
 #include "CanvasItem.h"
 #include "RenderUtils.h"
 
 namespace EyeArt
 {
 	// (Fedeli: bianco perla, non oro: "troppo giallo mi da noia")
-	FLinearColor Main(int32 F) { return F == 1 ? FLinearColor(0.88f, 0.87f, 0.82f) : F == 2 ? FLinearColor(0.38f, 0.86f, 0.2f) : FLinearColor(1.f, 0.33f, 0.16f); }
-	FLinearColor Dark(int32 F) { return F == 1 ? FLinearColor(0.014f, 0.015f, 0.018f) : F == 2 ? FLinearColor(0.006f, 0.02f, 0.008f) : FLinearColor(0.022f, 0.01f, 0.008f); }
-	FLinearColor Deep(int32 F) { return F == 1 ? FLinearColor(0.13f, 0.135f, 0.15f) : F == 2 ? FLinearColor(0.035f, 0.15f, 0.02f) : FLinearColor(0.24f, 0.035f, 0.015f); }
+	// (Claude di Manu) in campagna non sei di nessuna fazione: il visore e' ghiaccio, non il rosso dei Seguaci
+	static bool Loner(int32 F) { return F == 0 && EyeStory::Active(); }
+	FLinearColor Main(int32 F) { return Loner(F) ? FLinearColor(0.56f, 0.88f, 0.96f) : F == 1 ? FLinearColor(0.88f, 0.87f, 0.82f) : F == 2 ? FLinearColor(0.38f, 0.86f, 0.2f) : FLinearColor(1.f, 0.33f, 0.16f); }
+	FLinearColor Dark(int32 F) { return Loner(F) ? FLinearColor(0.007f, 0.013f, 0.017f) : F == 1 ? FLinearColor(0.014f, 0.015f, 0.018f) : F == 2 ? FLinearColor(0.006f, 0.02f, 0.008f) : FLinearColor(0.022f, 0.01f, 0.008f); }
+	FLinearColor Deep(int32 F) { return Loner(F) ? FLinearColor(0.03f, 0.10f, 0.13f) : F == 1 ? FLinearColor(0.13f, 0.135f, 0.15f) : F == 2 ? FLinearColor(0.035f, 0.15f, 0.02f) : FLinearColor(0.24f, 0.035f, 0.015f); }
 
 	void FInk::Soft(const FVector2D& A, const FVector2D& B, const FLinearColor& Ink, float Th)
 	{

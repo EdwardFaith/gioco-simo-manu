@@ -7,6 +7,7 @@
 #include "Terra/EyeSkyWar.h"
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeSkyCraft.h"
+#include "Terra/EyeStory.h"
 #include "Terra/EyeSolid.h"
 #include "Engine/StaticMesh.h"
 #include "UnrealClient.h"
@@ -276,7 +277,7 @@ void AEyeSkyWar::UpdateWrecks(float Dt)
 		bool bShip = false;
 		const bool bCalm = EyeSkyCalmGround(this, W.At, bShip);
 		if (bCalm) { UE_LOG(LogTemp, Display, TEXT("EyeAngeli: caduto a casa a %s, nessun buco%s"), *W.At.ToCompactString(), bShip ? TEXT(" (sulla nave: scoppia)") : TEXT("")); }
-		if (bShip) { BlowWreck(W, false); continue; }
+		if (bShip || EyeStory::Guarded(W.At, 99999.f)) { BlowWreck(W, false); continue; }   // (Claude di Manu) e non resta sdraiato sul percorso della campagna
 		FVector Ground = W.At;
 		Ground.Z = World->GroundZ(W.At);
 		const float R = W.Size * 0.6f;

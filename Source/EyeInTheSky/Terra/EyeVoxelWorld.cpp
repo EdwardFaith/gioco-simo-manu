@@ -17,6 +17,7 @@
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeWar.h"
+#include "Terra/EyeStory.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraPlaces.h"
 #include "Terra/EyeVehicle.h"
@@ -1626,6 +1627,7 @@ bool AEyeVoxelWorld::HitVoxel(const FIntVector& V, int32 Damage, const FVector& 
 
 int32 AEyeVoxelWorld::Carve(const FVector& Center, float Radius, bool bScorch, int32 MaxDebris)
 {
+	if (EyeStory::Guarded(Center, Radius)) { return 0; }   // (Claude di Manu) la guerra non scava il percorso della campagna
 	const FVector C = Center / VoxelSize;
 	const float R = Radius / VoxelSize;
 	const int32 Ri = FMath::CeilToInt(R * 1.3f);
@@ -1725,6 +1727,8 @@ void AEyeVoxelWorld::Detonate(const FVector& InCenter, float Radius, float Damag
 {
 	// (Claude di Manu) lo scudo di una caserma ferma granate, razzi e cannonate di chi sta fuori: scoppiano sulla cupola
 	FVector Center = InCenter, Skin;
+	const int32 ShotBy = AEyeWar::ShotSide(Cause);
+	TGuardValue<int32> ByWho(AEyeWar::BoomSide, ShotBy >= 0 ? ShotBy : AEyeWar::BoomSide);   // gli scudi della sua fazione non lo fermano
 	if (!EyeNet::IsApplying()) { AEyeWar::ShieldBoom(this, Center, Cause); EyeCityShield::Boom(this, Center, Cause); }   // (e quello della citta' i colpi di mezzi e navi)
 	// (Claude di Manu) i pezzi della nave-casa vicini all'esplosione perdono vita (si staccano e cadono)
 	{ TArray<AEyeTerraBase*> Fleet; AEyeTerraBase::All(this, Fleet); for (AEyeTerraBase* LookB : Fleet) { LookB->BlastLook(Center, Radius, Damage); } }

@@ -1,13 +1,11 @@
-// EYE IN THE SKY - (Claude di Manu) LA CAMPAGNA: la trama di TRAMA.md, a capitoli. Solo giocando da soli, mai nella Conquista.
-// Chi sei: una coscienza del 2026 che si risveglia nei server di una citta' sepolta, trecentomila anni dopo, e prende il corpo di un
-// rottame. Il corpo (Tools/protagonista_blender.py) si vede solo qui: nel multigiocatore non c'e'.
-//   1 ACCENSIONE  il risveglio (Terra/EyeAwakening.cpp): lo schermo nero, le telecamere, il corpo, la sala, NOVE, la piazza sepolta, l'ascensore
-//   2 SOLDATO     la guerra eterna: l'Occhio ti crede uno dei suoi e ti manda a prendere un avamposto
-//   3 DISERTORE   ti ordina di lasciarlo. Tu resti: due robot hackerati, il primo NODO, il primo posto che la guerra non riprende
-//   4..7          Il nido, La flotta, Gli archivi, La porta: nella tabella ci sono gia', si costruiscono dopo
-// Si ricorda capitolo, passo e registrazioni (impostazioni EyeInTheSky: StoriaCapitolo...); NUOVA CAMPAGNA ricomincia.
-// Aggancio: EyeTraining (Tick, Active, GetGoal, GetPanel passano di qui), AEyeSurvivor (Input), AEyeTerraHUD::DrawStory.
-// Prova: -EyeRisveglioTest (gioca da sola i tre capitoli, foto EyeRisveglio_*), -EyeStoriaDa=<capitolo*100+passo>.
+// EYE IN THE SKY - (Claude di Manu) LA CAMPAGNA: la trama di TRAMA.md. Solo giocando da soli, mai nella Conquista.
+// Chi sei: una coscienza del 2026, spenta nel 2031, che si risveglia nei server di una citta' sepolta e prende il corpo di un rottame. NON hai una classe e
+// NON stai con nessuna fazione: tutte ti sparano. Con te c'e' solo B-E-P-E (Terra/EyeBepe), che ti sveglia, ti ripara, ti segue e parla.
+// Per adesso c'e' il risveglio fino alla navetta rubata (Terra/EyeAwakening.cpp): dialoghi con le risposte (Terra/EyeTalk), il braccio con la
+// palla di fuoco, il fucile trovato nella sala, il sergente dell'Occhio, la pista. L'esercito tuo viene dopo.
+// Si ricorda passo, registrazioni e nome scelto (impostazioni EyeInTheSky: StoriaCapitolo...); NUOVA CAMPAGNA ricomincia.
+// Aggancio: EyeTraining (Tick, Active, GetGoal, GetPanel passano di qui), AEyeSurvivor (Input, StoryKit), AEyeTerraHUD::DrawStory,
+// AEyeTerraEnemy::IsHostileTo e i controlli "stessa fazione" (SideOf). Prova: -EyeFaction=0 -EyeRisveglioTest (foto EyeRisveglio_*), -EyeStoriaDa=<100+passo>.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -22,13 +20,30 @@ namespace EyeStory
 	void Tick(AEyeSurvivor* P, float Dt);
 	/** La storia tiene il gioco: niente altre missioni, niente ragno che parla. */
 	bool Active();
-	/** Questo corpo e' quello del protagonista (campagna da soli, Seguaci, modelli presenti). */
+	/** Questo corpo e' quello del protagonista (campagna da soli). */
 	bool Hero(const AActor* Owner);
 	/** Dove andare adesso, e il riquadro. */
 	bool GetGoal(FVector& Out);
 	bool GetPanel(const AEyeSurvivor* P, FString& OutTitle, TArray<FString>& Out, float& OutBar);
-	/** I comandi passano di qui prima di arrivare al corpo: nelle scene il corpo sta fermo, senza arma c'e' solo il piccone. */
-	void Input(const AEyeSurvivor* P, FEyeSurvivorInput& In);
+	/** I comandi passano di qui prima di arrivare al corpo: nelle scene sta fermo, e ha solo quello che ha trovato. */
+	void Input(AEyeSurvivor* P, FEyeSurvivorInput& In);
+	/** Cosa c'e' nelle mani: ancora niente; solo il pugno di fuoco. Quanti poteri mostrare. */
+	bool Bare();
+	bool HandOnly();
+	int32 Slots(int32 Normal);
+	/** La navetta: -1 non e' la storia, 0 non ce l'hai ancora, 1 quella rubata (e nessun'altra nave). */
+	int32 Ship();
+	/** Le bombe della guerra di sopra non scavano il percorso finche' non hai rubato la navetta (i colpi vicini, tuoi e loro, si'). */
+	bool Guarded(const FVector& Center, float Radius);
+	/** Stai scappando con la navetta: la colpiscono, ma non te la buttano giu'. */
+	bool Escaping();
+	/** L'obiettivo della camera: nei dialoghi si stringe sul viso. */
+	float Lens(float Fov);
+	/** In campagna non sei di nessuno: la fazione per chi deve decidere se spararti (-1 di nessuno). */
+	bool Loner(const AEyeSurvivor* P);
+	int32 SideOf(const AEyeSurvivor* P);
+	/** Dove ci si risveglia dopo morti. */
+	bool SpawnSpot(FVector& OutAt, float& OutYaw);
 	/** Il tasto F adesso e' della storia (una registrazione, una mente da aprire): niente altre scritte. */
 	bool OwnsUse();
 	/** Nuova campagna: da capo. */

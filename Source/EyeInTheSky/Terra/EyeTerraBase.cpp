@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraBase.h"
+#include "Terra/EyeStory.h"   // (Claude di Manu) in campagna non sei di nessuno: SideOf
 #include "Terra/EyeCityShield.h"
 #include "Terra/EyePad.h"
 #include "Terra/EyeMotion.h"
@@ -1353,7 +1354,7 @@ void AEyeTerraBase::UpdateTurret(FEyeBaseObject& O, float Dt)
 		}
 		for (TActorIterator<AEyeSurvivor> It(GetWorld()); It; ++It)
 		{
-			if (It->IsDead() || It->GetFaction() == TeamId) { continue; }
+			if (It->IsDead() || EyeStory::SideOf(*It) == TeamId) { continue; }
 			const FVector Chest = It->GetActorLocation() + FVector(0,0,95);
 			const float Dist = FVector::Dist(Chest,Gun);
 			if (Dist < BestD && W && W->LineOfSight(Gun,Chest)) { BestD = Dist; Best = *It; }
@@ -1362,7 +1363,7 @@ void AEyeTerraBase::UpdateTurret(FEyeBaseObject& O, float Dt)
 	}
 	AEyeTerraEnemy* T = Cast<AEyeTerraEnemy>(O.Target.Get());
 	AEyeSurvivor* Pilot = Cast<AEyeSurvivor>(O.Target.Get());
-	if ((!T || T->IsDead()) && (!Pilot || Pilot->IsDead() || Pilot->GetFaction() == TeamId))
+	if ((!T || T->IsDead()) && (!Pilot || Pilot->IsDead() || EyeStory::SideOf(Pilot) == TeamId))
 	{
 		O.Head->SetRelativeRotation(FRotator(0.f, Time * 20.f, 0.f));
 		return;

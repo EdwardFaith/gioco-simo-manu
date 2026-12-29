@@ -15,6 +15,7 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeFactionShot.h"
 #include "Terra/EyeFrontline.h"
+#include "Terra/EyeStory.h"
 #include "Terra/EyeHudFocus.h"
 #include "Terra/EyeSquad.h"
 #include "Terra/EyeMissions.h"
@@ -1175,6 +1176,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		Text(Clock, SW - 30.f * U - CW, 22.f * U + Drop, CBone, 0.6f * U);
 		DrawIco(Canvas, EIco::Clock, SW - 30.f * U - CW - 34.f * U, 24.f * U + Drop, 26.f * U, CBone);
 	}
+	if (!EyeStory::Active())   // (Claude di Manu) in campagna no
 	{
 		const FString Sc = FString::Printf(TEXT("%d"), P->GetScore());
 		const float ScW = TextWidth(Sc, 0.6f * U);
@@ -1715,7 +1717,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	}
 
 	// Combo e punti
-	if (P->GetCombo() > 1 && P->GetComboTime() > 0.f)   // (Claude di Simo) guardava il tempo delle combinazioni dei poteri: non si vedeva quasi mai
+	if (P->GetCombo() > 1 && P->GetComboTime() > 0.f && !EyeStory::Active())   // (Claude di Simo) guardava il tempo delle combinazioni dei poteri: non si vedeva quasi mai
 	
 	{
 		const float Shake = FMath::Sin(T * 40.f) * 2.f * U;
@@ -1734,7 +1736,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		if (const AEyeWingShip* Shuttle=AEyeWingShip::PilotedBy(P))
 		{
 			const AEyeSkyWar* Battle=AEyeSkyWar::Get(this);
-			const int32 Nearby=Battle ? Battle->FindCapitalNear(Shuttle->GetPos(),45000.f) : INDEX_NONE;
+			const int32 Nearby=Battle && !EyeStory::Active() ? Battle->FindCapitalNear(Shuttle->GetPos(),45000.f) : INDEX_NONE;
 			if (bShowExtra)
 			{
 				KeyHints({ { TEXT("W/S"),TEXT("SPINTA") }, { TEXT("A/D"),TEXT("ROLLIO") }, { TEXT("SHIFT"),TEXT("TURBO") }, { TEXT("X"),TEXT("FRENA") }, { TEXT("J"),TEXT("SALTO") } },SW*.5f,RowY-38.f*U,.48f*U);

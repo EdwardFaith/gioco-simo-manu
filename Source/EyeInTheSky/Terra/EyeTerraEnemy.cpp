@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeStory.h"   // (Claude di Manu) in campagna non sei di nessuno: SideOf
 #include "Terra/EyeAncients.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeTripRide.h"
@@ -3396,6 +3397,8 @@ bool AEyeTerraEnemy::IsHostileTo(const AEyeSurvivor* P) const
 	if (bDead) { return false; }
 	if (EyeTeam::IsFaction(Team) && !bRogue)
 	{
+		// (Claude di Manu) in campagna non sei di nessuno: ti spara anche l'Occhio, tranne chi sta parlando con te
+		if (EyeStory::Loner(P)) { static const FName Truce(TEXT("Tregua")); return bHostileToPlayer && !ActorHasTag(Truce); }
 		return bHostileToPlayer && (!P || P->GetFaction() != GetSoldierFaction());
 	}
 	return bHostileToPlayer;

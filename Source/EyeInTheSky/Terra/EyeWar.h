@@ -234,7 +234,12 @@ public:
 	/** Lo scudo a senso unico: il tratto A-B entra da fuori in una cupola accesa? Out: dove si ferma. */
 	/** (Claude di Manu) Lo scudo della caserma ferma i MEZZI delle altre fazioni (a piedi si passa): sposta To sul bordo. */
 	static bool ShieldWall(const UObject* Ctx, const FVector& From, FVector& To, float Radius, int32 Side, bool bFlat, FVector* N = nullptr);
-	static bool ShieldHit(const UObject* Ctx, const FVector& A, const FVector& B, FVector& Out);
+	/** Side: la fazione di chi spara (-1: la si chiede a Ctx, se e' lui che spara). Chi e' della casa spara attraverso la sua cupola, dentro e fuori. */
+	static bool ShieldHit(const UObject* Ctx, const FVector& A, const FVector& B, FVector& Out, int32 Side = -1);
+	/** (Claude di Manu) di che fazione sono i colpi di questo (mezzo, giocatore, soldato, incrociatore), -1 non si sa. */
+	static int32 ShotSide(const AActor* Who);
+	/** Chi sta facendo scoppiare qualcosa adesso (lo mette Detonate), per gli scoppi della folla che non hanno un corpo. */
+	static int32 BoomSide;
 	/** Uno scoppio dentro la cupola fatto da fuori finisce sulla cupola (Center cambia). */
 	static bool ShieldBoom(const UObject* Ctx, FVector& Center, const AActor* Cause);
 	/** I colpi al cuore passano da RayBarracks/HitBarracks col punto | HeartBit (serve FBarracksVis::Heart, il modello). */

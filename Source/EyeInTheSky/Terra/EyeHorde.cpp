@@ -1,4 +1,5 @@
 #include "Terra/EyeHorde.h"
+#include "Terra/EyeStory.h"   // (Claude di Manu) in campagna non sei di nessuno: SideOf
 #include "Terra/EyeBlastFeel.h"
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeBarracksPlan.h"
@@ -1315,7 +1316,7 @@ int32 AEyeHorde::FindTarget(const FUnit& U, float Range, AActor*& OutActor) cons
 	EyeNet::Survivors(this, All);
 	for (AEyeSurvivor* P : All)
 	{
-		if (!P || P->IsDead() || P->GetFaction() == U.Side || P->IsInEditor()) { continue; }
+		if (!P || P->IsDead() || EyeStory::SideOf(P) == U.Side || P->IsInEditor()) { continue; }
 		if (P->IsOnHomePlanet() && P->IsSafeFromEnemies()) { continue; }
 		const float D = FVector::DistSquared(U.Pos, P->GetActorLocation()) * 1.4f;
 		if (D < BestD && !(U.City >= 0 && LineBlocked(U.City, U.Pos + FVector(0, 0, 140), P->GetActorLocation() + FVector(0, 0, 100))))
@@ -1647,6 +1648,7 @@ void AEyeHorde::Fire(int32 I)
 			{
 				BoomBudget -= 1.f;
 				++DbgBooms;
+				TGuardValue<int32> ByWho(AEyeWar::BoomSide, U.Side < 3 ? U.Side : -1);   // la loro cupola non ferma i loro cannoni
 				W->Detonate(Hit, St.Splash * 0.55f, St.Damage * 0.7f, this);
 			}
 			else

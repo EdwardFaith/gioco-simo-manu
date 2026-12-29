@@ -1,5 +1,6 @@
 // EYE IN THE SKY - LA NAVE PERSONALE e IL MEGAZORD (vedi EyeWingShip.h).
 #include "Terra/EyeWingShip.h"
+#include "Terra/EyeStory.h"
 #include "Terra/EyeCityShield.h"
 #include "Terra/EyePad.h"
 #include "Terra/EyeMotion.h"
@@ -181,7 +182,8 @@ void AEyeWingShip::UpdateAll(AEyeTerraBase* Base)
 	if (bCockpitTest) { UpdateCockpitTest(Base); }
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(Base);
 	APlayerController* PC = World->GetFirstPlayerController();
-	if (Me && PC && !Me->IsDead() && !Me->IsInMenu() && PC->WasInputKeyJustPressed(EKeys::U))
+	const int32 Sty = EyeStory::Ship();   // (Claude di Manu) la campagna: 0 niente navetta ancora, 1 solo quella rubata
+	if (Me && PC && !Me->IsDead() && !Me->IsInMenu() && Sty != 0 && PC->WasInputKeyJustPressed(EKeys::U))
 	{
 		AEyeWingShip* W = Mine(Base);
 		FVector Dummy;
@@ -191,7 +193,7 @@ void AEyeWingShip::UpdateAll(AEyeTerraBase* Base)
 		}
 		else if (W && W->bPiloted && W->Pilot.Get() == Me)
 		{
-			W->StartDocking(Me);
+			if (Sty < 0) { W->StartDocking(Me); }
 		}
 		else if (!Me->IsRiding() && W && Base->IsFlying() && Base->IsAboard(Me->GetActorLocation(), Dummy))
 		{
@@ -202,7 +204,7 @@ void AEyeWingShip::UpdateAll(AEyeTerraBase* Base)
 			// (Claude di Manu) ospite a bordo della nave di un altro generale, in volo
 			Me->ShowMessage(TEXT("SEI OSPITE SU QUESTA NAVE: CON F SULLA NAVETTA DELL'HANGAR PARTI, POI CHIAMI LA TUA"), 3.f, true);
 		}
-		else if (!Me->IsRiding() && Base->GetShipStage() >= EyeItems::ShipFlyStage)
+		else if (!Me->IsRiding() && Sty < 0 && Base->GetShipStage() >= EyeItems::ShipFlyStage)
 		{
 			// (Claude di Manu) OGNI GENERALE HA LA SUA NAVE-CASA, ed e' lei che arriva
 			Base->CallShip(Me);
@@ -492,7 +494,7 @@ void AEyeWingShip::TickLocal(float Dt)
 	{
 		// posata: e' blocchi nel mondo. F vicino: al timone (e si riparte)
 		if (Engine) { Engine->SetIntensity(0.f); }
-		if (Me && PC && !Me->IsRiding() && !Me->IsDead() && !Me->IsInMenu() && PC->WasInputKeyJustPressed(EKeys::F) && FVector::Dist(Me->GetActorLocation(), Pos) < 2600.f && Me->CheckPilotVisor())
+		if (Me && PC && !Me->IsRiding() && !Me->IsDead() && !Me->IsInMenu() && PC->WasInputKeyJustPressed(EKeys::F) && EyeStory::Ship() != 0 && FVector::Dist(Me->GetActorLocation(), Pos) < 2600.f && Me->CheckPilotVisor())
 		{
 			SitDown(Me);
 		}
@@ -548,7 +550,7 @@ void AEyeWingShip::TickLocal(float Dt)
 		Rot.Pitch = FMath::FInterpTo(Rot.Pitch, 0.f, Dt, 1.5f);
 		if (Engine) { Engine->SetIntensity(FMath::FInterpTo(Engine->Intensity, bComing ? 50000.f : 4000.f, Dt, 3.f)); }
 		// F vicino: al timone
-		if (Me && PC && !Me->IsRiding() && !Me->IsDead() && !Me->IsInMenu() && PC->WasInputKeyJustPressed(EKeys::F) && FVector::Dist(Me->GetActorLocation(), Pos) < 2600.f && Me->CheckPilotVisor())
+		if (Me && PC && !Me->IsRiding() && !Me->IsDead() && !Me->IsInMenu() && PC->WasInputKeyJustPressed(EKeys::F) && EyeStory::Ship() != 0 && FVector::Dist(Me->GetActorLocation(), Pos) < 2600.f && Me->CheckPilotVisor())
 		{
 			SitDown(Me);
 		}
@@ -600,7 +602,7 @@ void AEyeWingShip::FlyPiloted(float Dt, AEyeSurvivor* Me)
 	{
 		// (Claude di Manu) vicino alla nave-casa si rientra nell'hangar dal portellone; sul pianeta si ATTERRA davvero
 		const AEyeTerraBase* HB = AEyeTerraBase::Get(this);
-		if (HB && HB->GetShipStage() >= EyeItems::ShipFlyStage && FVector::Dist(HB->GetShipCenter(), Pos) < 8000.f) { StartDocking(Me); }
+		if (HB && EyeStory::Ship() < 0 && HB->GetShipStage() >= EyeItems::ShipFlyStage && FVector::Dist(HB->GetShipCenter(), Pos) < 8000.f) { StartDocking(Me); }
 		else { StartLanding(Me); }
 		return;
 	}
@@ -943,7 +945,7 @@ void AEyeWingShip::SitDown(AEyeSurvivor* By)
 	By->AddTickPrerequisiteActor(this);   // (Claude di Manu) prima la navetta e poi gli occhi: se no la cabina trema
 	By->Teleport(LocalToWorld(HelmLocal()));
 	By->SetView(Rot.Yaw, 0.f);
-	By->ShowMessage(TEXT("NAVETTA   |   [W/S] SPINTA   |   [V] VISTA   |   [U] TORNA NELL'HANGAR   |   [ALT GR] COMANDI"), 3.5f, false);
+	By->ShowMessage(EyeStory::Active() ? TEXT("LA NAVETTA RUBATA   |   [W/S] SPINTA   |   [V] VISTA   |   [F] ATTERRA") : TEXT("NAVETTA   |   [W/S] SPINTA   |   [V] VISTA   |   [U] TORNA NELL'HANGAR   |   [ALT GR] COMANDI"), 3.5f, false);
 	Sfx(this, TEXT("ship_launch"), Pos, 0.8f, 1.2f);
 	SendNet(0.f, true);
 }
@@ -964,7 +966,7 @@ void AEyeWingShip::StandUp(AEyeSurvivor* By)
 {
 	if (!By) { return; }
 	// (Claude di Manu) vicino a un incrociatore si atterra sulla sua pista
-	if (const AEyeSkyWar* DS = AEyeSkyWar::Get(this); DS && DeckPhase == 0) { if (const int32 Cap = DS->FindCapitalNear(Pos, 45000.f, true); Cap >= 0) { StartLanding(By); return; } }
+	if (const AEyeSkyWar* DS = AEyeSkyWar::Get(this); DS && DeckPhase == 0 && !EyeStory::Active()) { if (const int32 Cap = DS->FindCapitalNear(Pos, 45000.f, true); Cap >= 0) { StartLanding(By); return; } }
 	// (Edward) accanto a una nave pirata: F = arpione e arrembaggio; la navetta resta li' ad aspettare
 	if (AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this))
 	{
@@ -1246,7 +1248,7 @@ void AEyeWingShip::StartLanding(AEyeSurvivor* By)
     if (By)
     {
         AEyeSkyWar* Fleet=AEyeSkyWar::Get(this);
-        const int32 Cap=Fleet ? Fleet->FindCapitalNear(Pos,45000.f,true) : INDEX_NONE;   // (Claude di Manu) da 450 m la manovra la fa lei
+        const int32 Cap=Fleet && !EyeStory::Active() ? Fleet->FindCapitalNear(Pos,45000.f,true) : INDEX_NONE;   // (Claude di Manu) da 450 m la manovra la fa lei
         if (Cap>=0)
         {
             Throttle=0.f; Vel=FVector::ZeroVector; bAutopilot=false; bHyper=false;
@@ -2370,6 +2372,7 @@ void AEyeWingShip::ApplyHit(float Amount, const FVector& At)
 	if (!bLocal || !CanBeHit() || bFalling) { return; }
 	if (const AEyeTerraBase* JB = AEyeTerraBase::Get(this); JB && JB->IsJumpSafe()) { return; }   // (Claude di Manu) appena saltati nella battaglia
 	UE_LOG(LogTemp, Display, TEXT("EyeWing: colpita (%.0f) a quota %.0f m, scudo %.0f, scafo %.0f"), Amount, AEyeTerraSpace::AltitudeOf(this, Pos) / 100.f, Shield, Hull);   // (Claude di Manu) chi la rompe
+	if (EyeStory::Escaping()) { Shield = FMath::Max(Shield, 40.f); Amount = FMath::Min(Amount, 8.f); }   // (Claude di Manu) la fuga della campagna: ti colpiscono, non ti abbattono
 	ShieldDelay = 4.f;
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
 	AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);

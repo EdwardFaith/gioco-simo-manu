@@ -43,6 +43,8 @@ public:
 	bool IsHyper() const { return bHyper; }
 	/** Il pilota si siede (anche dall'arrembaggio: Edward). */
 	void SitDownPublic(AEyeSurvivor* By) { SitDown(By); }
+	/** (Claude di Manu) LA CAMPAGNA: la navetta che trovi posata sulla pista (Terra/EyeStory.cpp). */
+	static AEyeWingShip* ParkForStory(AEyeSurvivor* By, const FVector& Feet, float Yaw);
 	/** (Claude di Simo) il richiamo alla capitale: si lasciano i comandi li' dov'e' (il giocatore lo sposta chi chiama). */
 	void StandUpPublic(AEyeSurvivor* By);
 	/** (Claude di Simo) per la prova -EyeStationTest: il pilota si alza (come col tasto F). */
