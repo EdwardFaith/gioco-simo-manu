@@ -2,7 +2,7 @@
 //
 // Attorno a ogni caserma, per terra, c'e' una cornice che brilla del colore di chi la tiene: resta anche quando la caserma e' rasa
 // al suolo, e dice dove entrare. Mentre la conquisti la cornice si riempie del tuo colore partendo dalla porta; se si puo'
-// prendere (scudo giu') dagli angoli salgono quattro fasci di luce che si vedono da lontano.
+// prendere (scudo giu') i quattro angoli si accendono, alti come i lati (niente raggi verso il cielo).
 #include "Terra/EyeBlocks.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeFrontline.h"
@@ -97,7 +97,7 @@ void AEyeWar::UpdateRect(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* Me)
 	{
 		UStaticMeshComponent* B = V.Lights[i];
 		const bool bBeam = i >= 4;
-		const float Tall = bBeam ? 900.f : (bHot || bOpen ? 420.f : 170.f);
+		const float Tall = bHot || bOpen ? 420.f : 170.f;   // gli angoli sono alti come i lati: niente raggi verso il cielo
 		const bool bShow = !bBeam || bHot || bOpen || V.Mode == 1;
 		if (B->GetVisibleFlag() != bShow) { B->SetVisibility(bShow); }
 		if (!bShow) { continue; }

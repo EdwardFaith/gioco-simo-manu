@@ -1795,7 +1795,7 @@ bool AEyeTerraSpace::TryBridge(AEyeSurvivor* P, AEyeTerraBase* Base)
     if (!P || !Base || Base->GetPilot()!=P) { return false; }
     const FVector Origin=Base->GetShipCenter();
     const AEyeSkyWar* Fleet=AEyeSkyWar::Get(this);
-    const int32 Index=Fleet?Fleet->FindCapitalNear(Origin,20000.f):INDEX_NONE;
+    const int32 Index=Fleet?Fleet->FindCapitalNear(Origin,20000.f,true):INDEX_NONE;
     AEyeSpacePirateShip* Close=nullptr;
     float Range=12000.f;
     for (AEyeSpacePirateShip* Other:Pirates)
@@ -1924,7 +1924,7 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
     {
         const auto* Fleet=AEyeSkyWar::Get(this);
         if (!Base || !Base->IsFlying() || !Fleet || Base->GetPilot()!=P || Time>DeckDeadline ||
-            Fleet->FindCapitalNear(Base->GetShipCenter(),22000.f)!=WaitingDeck)
+            Fleet->FindCapitalNear(Base->GetShipCenter(),22000.f,true)!=WaitingDeck)
         {
             WaitingDeck=INDEX_NONE;
             P->ShowMessage(TEXT("Attracco interrotto | Riavvicinati al ponte"),2.f,true);
@@ -2061,10 +2061,10 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 		}
 		if (const AEyeSkyWar* SW = AEyeSkyWar::Get(this))
 		{
-			const int32 Cap = SW->FindCapitalNear(Wing->GetPos(), 45000.f);
+			const int32 Cap = SW->FindCapitalNear(Wing->GetPos(), 45000.f, true);
 			if (Wing->IsDeckBusy()) { return; }
 			if (Cap >= 0) { Hint(P, FString::Printf(TEXT("%s: PREMI F E LA NAVETTA ATTERRA DA SOLA SULLA PISTA"), AEyeSkyWar::CapitalName(SW->GetCapitalSide(Cap))), 3.f); return; }
-			if (SW->FindCapitalNear(Wing->GetPos(), 150000.f) >= 0) { Hint(P, TEXT("UN INCROCIATORE GIGANTE TI ASPETTA: AVVICINATI ALLO SCAFO E PREMI F"), 10.f); }
+			if (SW->FindCapitalNear(Wing->GetPos(), 150000.f, true) >= 0) { Hint(P, TEXT("UN INCROCIATORE GIGANTE TI ASPETTA: AVVICINATI ALLO SCAFO E PREMI F"), 10.f); }
 		}
 		for (AEyeSpacePirateShip* Pi : Pirates)
 		{
@@ -2082,7 +2082,7 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 	FVector HC, HF, HR;
 	if (Base && Base->GetPilot()==P)
     {
-        if (const AEyeSkyWar* Fleet=AEyeSkyWar::Get(this); Fleet && Fleet->FindCapitalNear(Base->GetShipCenter(),20000.f)>=0)
+        if (const AEyeSkyWar* Fleet=AEyeSkyWar::Get(this); Fleet && Fleet->FindCapitalNear(Base->GetShipCenter(),20000.f,true)>=0)
         {
             if (Base->GetPadPhase()==0) { Hint(P,TEXT("INCROCIATORE VICINO: PREMI F E LA NAVE-CASA ATTERRA SULLA PISTA"),4.f); }
         }
@@ -2115,7 +2115,7 @@ void AEyeTerraSpace::UpdateBoarding(float Dt)
 	// (Claude di Simo) in piedi nella nave-casa accanto a una corazzata: dalla plancia, F = entri nel suo hangar
 	if (const AEyeSkyWar* SW = AEyeSkyWar::Get(this); SW && GetHomeShip(HC, HF, HR))
 	{
-		const int32 Cap = SW->FindCapitalNear(HC, 20000.f);
+		const int32 Cap = SW->FindCapitalNear(HC, 20000.f, true);
 		if (Cap >= 0)
 		{
 			FVector SCab;

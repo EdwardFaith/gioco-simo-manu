@@ -444,6 +444,10 @@ struct FEyeNetFrontline
 	UPROPERTY() int16 LineP0 = 0;
 	UPROPERTY() int16 LineP1 = 0;
 	UPROPERTY() int16 LineP2 = 0;
+	/** (Claude di Manu) quando scende da solo l'incrociatore di chi non ha scelto dove (orologio della guerra). */
+	UPROPERTY() float Land0 = 0.f;
+	UPROPERTY() float Land1 = 0.f;
+	UPROPERTY() float Land2 = 0.f;
 	/** L'evento in corso (EyeFrontline::EEvent), su che punto, dove, quanto manca; quanti ne sono finiti e chi ha vinto l'ultimo (255 nessuno). */
 	UPROPERTY() uint8 Event = 0;
 	UPROPERTY() uint8 EventKind = 0;
@@ -511,6 +515,42 @@ struct FEyeNetRig
 	bool bLive = false;      // solo chi ospita: arrivato in questa partita, non riletto da un salvataggio
 };
 
+/** (Claude di Manu) L'INCROCIATORE A TERRA: la casa base di una fazione su un pianeta (Terra/EyeCruiserBase.cpp). */
+USTRUCT()
+struct FEyeNetBase
+{
+	GENERATED_BODY()
+
+	/** Di chi e'; 0 il primo su questo pianeta, 1 il secondo; 0 scende, 1 a terra, 2 abbattuto. */
+	UPROPERTY() uint8 Side = 0;
+	UPROPERTY() uint8 Slot = 0;
+	UPROPERTY() uint8 State = 0;
+	/** La citta' che assedia, il campo davanti alla prua, da quando (orologio della guerra). */
+	UPROPERTY() int16 City = -1;
+	UPROPERTY() FVector_NetQuantize At = FVector::ZeroVector;
+	UPROPERTY() float Born = 0.f;
+	/** Il suo corridoio, sui pianeti dove non c'e' il fronte: trincee prese e a che punto e' la prossima. */
+	UPROPERTY() uint8 Lines = 0;
+	UPROPERTY() int16 LineP = 0;
+	/** Stato 3: IN VOLO, la guida Pilot (Terra/EyeCruiserDrive.cpp). Dov'e' lo scafo e dove guarda; bHop: si posa da li', non dall'orbita. */
+	UPROPERTY() int32 Pilot = -1;
+	UPROPERTY() FVector_NetQuantize Fly = FVector::ZeroVector;
+	UPROPERTY() float Yaw = 0.f;
+	UPROPERTY() uint8 bHop = 0;
+};
+
+/** (Claude di Manu) UN ANGELO ANTICO (Terra/EyeAncients.cpp): di nessuna fazione, tre per pianeta, nelle rovine. */
+USTRUCT()
+struct FEyeNetAncient
+{
+	GENERATED_BODY()
+
+	/** Pianeta * 3 + quale; chi l'ha abbattuto (0..2); quando torna (orologio della guerra). */
+	UPROPERTY() int16 Id = -1;
+	UPROPERTY() uint8 By = 255;
+	UPROPERTY() float Back = 0.f;
+};
+
 USTRUCT()
 struct FEyeNetConquest
 {
@@ -548,6 +588,9 @@ struct FEyeNetConquest
 	UPROPERTY() TArray<FEyeNetSabotage> Sabotages;
 	/** I costruttori al lavoro (Terra/EyeBuildSite). */
 	UPROPERTY() TArray<FEyeNetRig> Rigs;
+	/** (Claude di Manu) gli incrociatori a terra, le case base; e gli angeli antichi abbattuti. */
+	UPROPERTY() TArray<FEyeNetBase> Bases;
+	UPROPERTY() TArray<FEyeNetAncient> Ancients;
 	/** (Claude di Manu) LA CONTRAEREA di ogni caserma, 0..100 (0 = distrutta o non c'e': le citta' di sbarco ne hanno una sola).
 	 *  Spara a tutto cio' che vola dei nemici di chi la tiene: navi, capsule, cannoniere, incrociatori. */
 	UPROPERTY() TArray<uint8> Flaks;

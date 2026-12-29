@@ -132,7 +132,7 @@ int32 EyeConquest::CoreHP(const UObject* Ctx, int32 City)
 {
 	const FEyeNetConquest* S = CoreState(Ctx);
 	const int32 G = S && S->Cores.IsValidIndex(City) ? (int32)S->Cores[City] : 100;
-	return G <= 100 ? G : 0;
+	return G <= 100 && HasCore(Ctx, City) ? G : 0;
 }
 
 int32 EyeConquest::CoreRepair(const UObject* Ctx, int32 City)
@@ -145,7 +145,7 @@ int32 EyeConquest::CoreRepair(const UObject* Ctx, int32 City)
 bool EyeConquest::CityShield(const UObject* Ctx, int32 City)
 {
 	const FEyeNetConquest* S = CoreState(Ctx);
-	return S && S->Cores.IsValidIndex(City) && S->Cores[City] > 0 && S->Cores[City] <= 100 && EyeFrontline::Fights(Ctx, City) && !IsCut(Ctx, City);
+	return S && S->Cores.IsValidIndex(City) && S->Cores[City] > 0 && S->Cores[City] <= 100 && HasCore(Ctx, City) && !IsCut(Ctx, City);
 }
 
 FVector EyeConquest::FCityInfo::CoreFeet() const
@@ -337,7 +337,7 @@ namespace EyeCityShield
 void AEyeWar::DamageCore(FEyeNetConquest& S, int32 City, float Damage, int32 BySide)
 {
 	const FLayout* L = EyeConquest::Get(this);
-	if (!L || !L->Cities.IsValidIndex(City) || !S.Cores.IsValidIndex(City) || Damage <= 0.f || !EyeFrontline::Fights(this, City)) { return; }
+	if (!L || !L->Cities.IsValidIndex(City) || !S.Cores.IsValidIndex(City) || Damage <= 0.f || !HasCore(this, City)) { return; }
 	const int32 Own = CityGovernor(this, City);
 	uint8& G = S.Cores[City];
 	if (G == 0 || BySide == Own) { return; }
@@ -356,6 +356,8 @@ void AEyeWar::DamageCore(FEyeNetConquest& S, int32 City, float Damage, int32 ByS
 	}
 	Announce(FString::Printf(TEXT("ROTTO IL NUCLEO DI %s: LO SCUDO DELLA CITTA' E' GIU'! ENTRANO NAVI E MEZZI"), *CI.Name), CI.CoreFeet(), CI.BattleRadius() + 60000.f);
 	UE_LOG(LogTemp, Display, TEXT("EyeNucleo: rotto il nucleo di %s dei %s, da %d"), *CI.Name, SideName(Own), BySide);
+	// L'INCURSIONE: rotto il nucleo della capitale, quella fazione ricarica i punti comando a meta' (EyeConquest::Holdings)
+	if (City == HomeCity(Own)) { Announce(FString::Printf(TEXT("INCURSIONE! ROTTO IL NUCLEO DELLA CAPITALE DEI %s: PUNTI COMANDO A META' FINCHE' NON E' RIFATTO"), SideName(Own))); }
 	// caduto lo scudo entra tutto l'esercito: arriva anche l'incrociatore di chi l'ha rotto
 	if (AEyeSkyWar* SW = BySide >= 0 && BySide < 3 ? AEyeSkyWar::Get(this) : nullptr)
 	{
@@ -370,7 +372,7 @@ void AEyeWar::CoreTick(FEyeNetConquest& S, int32 City, float Dt)
 {
 	const FLayout* L = EyeConquest::Get(this);
 	AEyeHorde* H = AEyeHorde::Get(this);
-	if (!L || !H || !S.Cores.IsValidIndex(City) || !EyeFrontline::Fights(this, City)) { return; }
+	if (!L || !H || !S.Cores.IsValidIndex(City) || !HasCore(this, City)) { return; }
 	const FCityInfo& CI = L->Cities[City];
 	const FVector At = CI.CoreFeet();
 	const int32 Own = CityGovernor(this, City);
@@ -381,12 +383,15 @@ void AEyeWar::CoreTick(FEyeNetConquest& S, int32 City, float Dt)
 	const float Push = Foes - Fi[Own] * 0.5f;
 	if (Foes > 0 && Push > 0.f) { DamageCore(S, City, FMath::Min(Push, 40.f) * 4.f * Dt, Best); }
 	uint8& G = S.Cores[City];
-	if (G == 100 || Wo[Own] == 0 || Foes > Fi[Own] + 2 || S.Cut.IsValidIndex(City) && S.Cut[City]) { return; }
-	EyeBuildSite::Working(this, S, City | CoreBit, Own);   // (costruzioni) c'e' il costruttore della fazione
+	// un nucleo cominciato va avanti da solo (tre minuti); rotto in battaglia o ferito, ci vogliono gli operai
+	const bool bGoing = G > 100;
+	if (G == 100 || (Wo[Own] == 0 && !bGoing) || Foes > Fi[Own] + 2 || S.Cut.IsValidIndex(City) && S.Cut[City]) { return; }
+	if (Wo[Own] > 0) { EyeBuildSite::Working(this, S, City | CoreBit, Own); }   // (costruzioni) c'e' il costruttore della fazione
 	const bool bBroken = G == 0 || G > 100;
 	float& HP = CoreHPF.FindOrAdd(City, CoreMax * (G > 100 ? G - 100 : G) / 100.f);
-	static const float Fast = FParse::Param(FCommandLine::Get(), TEXT("EyeNucleoTest")) ? 4.f : 1.f;
-	HP += CoreMax / 720.f * FMath::Min(Wo[Own], 16) * Fast * Dt * EyeBuildSite::Pace(S, City | CoreBit);   // novanta secondi in otto
+	static const float Fast = FParse::Param(FCommandLine::Get(), TEXT("EyeNucleoTest")) ? 4.f : (FParse::Param(FCommandLine::Get(), TEXT("EyeStrategiaTest")) ? 10.f : 1.f);
+	const float Hands = FMath::Max(bGoing ? 4.f : 0.f, FMath::Min(Wo[Own], 16) * EyeBuildSite::Pace(S, City | CoreBit));
+	HP += CoreMax / 720.f * Hands * Fast * Dt;   // novanta secondi in otto
 	if (HP < CoreMax)
 	{
 		const int32 Pc = FMath::FloorToInt(HP / CoreMax * 100.f);
@@ -451,15 +456,15 @@ void AEyeWar::UpdateCores(float Dt, AEyeSurvivor* Me)
 		{
 			const FCityInfo& CI = L->Cities[c];
 			const float D = FVector::Dist2D(CI.Center(), View) - CI.Radius();
-			const bool bFront = !EyeFrontline::Fights(this, c);
-			if (!bFront && D < Best) { Best = D; CoreDome = c; }
-			const bool bNear = !bFront && FVector::Dist2D(CI.CoreFeet(), View) < CoreSeeDist;
+			const bool bCore = HasCore(this, c);   // (regola di Manu) solo le citta' delle fazioni
+			if (bCore && D < Best) { Best = D; CoreDome = c; }
+			const bool bNear = bCore && FVector::Dist2D(CI.CoreFeet(), View) < CoreSeeDist;
 			if (bNear || c == CoreDome) { CoreVis.FindOrAdd(c); }
 		}
 		for (auto It = CoreVis.CreateIterator(); It; ++It)
 		{
 			const FCityInfo& CI = L->Cities[It.Key()];
-			const bool bNear = EyeFrontline::Fights(this, It.Key()) && FVector::Dist2D(CI.CoreFeet(), View) < CoreSeeDist * 1.1f;
+			const bool bNear = HasCore(this, It.Key()) && FVector::Dist2D(CI.CoreFeet(), View) < CoreSeeDist * 1.1f;
 			FCoreVis& V = It.Value();
 			if (!bNear && V.M) { V.M->DestroyComponent(); V.M = nullptr; V.Mode = -1; }
 			if (It.Key() != CoreDome && V.Dome) { V.Dome->DestroyComponent(); V.Dome = nullptr; }

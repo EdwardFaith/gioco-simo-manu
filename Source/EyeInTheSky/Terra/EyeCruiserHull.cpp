@@ -183,7 +183,7 @@ bool AEyeSkyWar::IsDeckReady(int32 i) const
 {
 	if (!Capitals.IsValidIndex(i)) { return false; }
 	const FEyeCapital& C = Capitals[i];
-	if (!C.Root || !C.bTerrace || C.bSinking || CommandCap == i || (!bNetCopy && !C.bHeld) || C.CallT > 0.f) { return false; }   // in missione no
+	if (!C.Root || !C.bTerrace || C.bSinking || C.bBase || i >= 3 || CommandCap == i || (!bNetCopy && !C.bHeld) || C.CallT > 0.f) { return false; }   // in missione no
 	if (C.bDeck) { return true; }
 	if (bNetCopy)
 	{
@@ -244,7 +244,7 @@ void AEyeSkyWar::GetEntrances(const FVector& From, TArray<FEyeEntrance>& Out) co
 	for (int32 i = 0; i < Capitals.Num(); ++i)
 	{
 		const FEyeCapital& C = Capitals[i];
-		if (!C.Root || C.bSinking || !C.bTerrace || !C.Root->IsVisible() || CommandCap == i || C.CallT > 0.f) { continue; }
+		if (!C.Root || C.bSinking || C.bBase || !C.bTerrace || !C.Root->IsVisible() || CommandCap == i || C.CallT > 0.f) { continue; }
 		const FVector Top = GetDeckTop(i);
 		if (FVector::DistSquared(Top, From) > FMath::Square(bFlying ? 200000.f : 60000.f)) { continue; }
 		const AEyeSpacePirateShip* D = C.bDeck ? AEyeSpacePirateShip::OfCapital(this, i) : nullptr;

@@ -107,6 +107,17 @@ struct FEyeCapital
 	FVector PartsLastPos = FVector::ZeroVector;
 	float CrushAcc = 0.f;
 	float CrushSfx = 0.f;
+	// (Claude di Manu, regola di Manu) LA CASA BASE: a terra, davanti alla citta' da prendere (Terra/EyeCruiserBase.cpp)
+	bool bBase = false, bTouched = false;
+	int32 BaseCity = -1, BaseSlot = 0;
+	float BaseT = 0.f, BaseYaw = 0.f;       // da quanto scende; verso la citta'
+	FVector BaseAt = FVector::ZeroVector;   // il campo, davanti alla prua
+	FVector BaseRest = FVector::ZeroVector; // il centro dello scafo posato
+	TArray<FVector> Crush;                  // le case ancora da schiacciare
+	// la guida (Terra/EyeCruiserDrive.cpp): in volo, si posa da dov'e', da quando (orologio della guerra)
+	bool bFlying = false, bHop = false;
+	float LandT = 25.f, BaseBorn = -1.f, DriveBorn = -1.f, FlyYaw = 0.f, HopYaw = 0.f;
+	FVector FlyPos = FVector::ZeroVector, HopFrom = FVector::ZeroVector;
 };
 
 /** Una nave da sbarco: scende dall'orbita, si ferma sopra il suolo, cala i soldati, risale. */
@@ -198,7 +209,14 @@ public:
 
 	// (Claude di Simo) LE CORAZZATE ESPLORABILI (l'interno e' Space/EyeSpacePirates, modo corazzata)
 	/** La corazzata (non in caduta) piu' vicina a P, se il suo scafo e' entro MaxDist: l'indice, se no -1. */
-	int32 FindCapitalNear(const FVector& P, float MaxDist) const;
+	int32 FindCapitalNear(const FVector& P, float MaxDist, bool bDecks = false) const;   // (Claude di Manu) bDecks: solo quelli con la pista (non le case base a terra)
+	/** (Claude di Manu) E' a terra (o sta scendendo) come casa base? */
+	bool IsBase(int32 i) const { return Capitals.IsValidIndex(i) && Capitals[i].bBase; }
+	bool BaseDown(int32 i) const { return IsBase(i) && Capitals[i].bTouched && !Capitals[i].bFlying; }
+	/** La casa base i si guida: sale chi sta qui (paga i punti comando), si posa dov'e' adesso. */
+	bool BoardBase(int32 i);
+	bool AskLand(int32 i, FString* Out = nullptr);
+	void DebugDrive(int32 i, const FVector& Pos) { if (CommandCap == i) { Capitals[i].HeldPos = Pos; } }
 	FVector GetCapitalCenter(int32 i) const;
 	FTransform GetCapitalTransform(int32 i) const { return Capitals.IsValidIndex(i) && Capitals[i].Root ? Capitals[i].Root->GetComponentTransform() : FTransform::Identity; }
 	int32 GetCapitalSide(int32 i) const { return Capitals.IsValidIndex(i) ? Capitals[i].Side : 0; }
@@ -270,6 +288,23 @@ public:
 private:
 	USceneComponent* MakeFighter(int32 Side, EyeRobot::FSet& Craft);
 	USceneComponent* MakeCapital(FEyeCapital& C);
+	void BuildCapital(FEyeCapital& C, int32 s);
+	// (Claude di Manu) le case base (Terra/EyeCruiserBase.cpp)
+	void PrepareBases(float Dt, const FVector& PlayerPos);
+	bool BasePose(int32 i, FVector& Pos, FRotator& Rot);
+	void Touchdown(int32 i);
+	void CrushBases();
+	const struct FEyeNetBase* NetBase(int32 i) const;   // (Terra/EyeCruiserDrive.cpp)
+	void DriveBases(float Dt);
+	void DriveTest(float Dt);
+	void OrderBase(int32 i, uint8 Order, const FVector& At);
+	void StartDrive(int32 i, class AEyeSurvivor* P);
+	void EndDrive(int32 i);
+	void LimitBase(float Dt, FEyeCapital& C, const FVector& Old);
+	void RideCam(const FEyeCapital& C, const FVector& Pos, const FRotator& Rot);
+	bool FlyPose(int32 i, FVector& Pos, FRotator& Rot);
+	void HopPose(int32 i, float U, FVector& Pos, FRotator& Rot);
+	void DropDeck(int32 i);
 	USceneComponent* MakeLander(FEyeLander& L);
 	void UpdateCapitals(float Dt, const FVector& Center, const FVector& PlayerPos);
 	void UpdateLanders(float Dt, const FVector& PlayerPos);

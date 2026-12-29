@@ -20,6 +20,7 @@
 // Chi e' entrato in una partita manda gli ordini a chi ospita (Server_General).
 #include "Terra/EyeWar.h"
 #include "Terra/EyeCityShield.h"
+#include "Terra/EyeFrontline.h"
 #include "Terra/EyeLook.h"
 #include "Terra/EyeTerraSky.h"
 #include "Terra/EyeHorde.h"
@@ -52,8 +53,14 @@ using namespace EyeConquest;
 
 namespace
 {
-	constexpr int32 ReinforceTroops = 24;
-	constexpr int32 TankTroops = 10;   // due carri
+	constexpr int32 SquadMen = 12;      // una squadra di rinforzi
+	constexpr int32 TankTroops = 5;     // uomini per ogni carro
+	/** (Claude di Manu) Quanti uomini arrivano a questa chiamata: tante squadre quanto e' grande la fazione, finche' la riserva basta. */
+	int32 MenToCall(const UObject* Ctx, const FEyeNetConquest& S, int32 F)
+	{
+		const int32 Kept = S.Reserve.IsValidIndex(F) ? S.Reserve[F] / SquadMen : 0;
+		return FMath::Min(EyeConquest::Holdings(Ctx, F).Squads(), Kept) * SquadMen;
+	}
 
 	FEyeNetConquest* ConquestOf(const UObject* Ctx)
 	{
@@ -98,12 +105,26 @@ int32 EyeGeneral::GoodsCost(const UObject* Ctx, uint8 Order, int32 F)
 	}
 }
 
+float AEyeWar::OrderCost(uint8 Order, const FVector& At) const
+{
+	const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+	return Order == EyeGeneral::Cruiser && Me && EyeFrontline::On(this) ? EyeFrontline::CruiserCost(this, PlanetAtWorld(At.X), Me->GetFaction()) : EyeGeneral::Cost(Order);
+}
+
+int32 AEyeWar::OrderGoods(uint8 Order, const FVector& At) const
+{
+	const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+	if (!Me) { return 0; }
+	if (Order == EyeGeneral::Cruiser && EyeFrontline::On(this)) { return EyeFrontline::NextSlot(this, PlanetAtWorld(At.X), Me->GetFaction()) == 0 ? 0 : 100; }
+	return EyeGeneral::GoodsCost(this, Order, Me->GetFaction());
+}
+
 const TCHAR* EyeGeneral::CallName(int32 Faction)
 {
 	switch (Faction)
 	{
 	case 0: return TEXT("SCIAME DI RAGNI");
-	case 1: return TEXT("ANGELI COL LASER");
+	case 1: return TEXT("IL CORO ARMATO");   // (regola di Manu) gli angeli giganti non sono piu' dei Fedeli (Terra/EyeAncients.h)
 	case 2: return TEXT("I MORTI RISORGONO");
 	default: return TEXT("CHIAMATA DELLA FAZIONE");
 	}
@@ -113,7 +134,7 @@ void AEyeWar::CallFaction(AEyeSurvivor* By, int32 F, const FVector& At)
 {
 	// (Manu) LA CHIAMATA DELLA FAZIONE, dove hai cliccato:
 	//  Seguaci = uno SCIAME DI RAGNI (i ragnacci che ti attaccano, ma dalla tua parte);
-	//  Fedeli = ANGELI VOLANTI che sparano il laser (i serafini);
+	//  Fedeli = IL CORO ARMATO: nove Fedeli scelti scendono dal cielo (gli angeli giganti adesso sono di nessuno: Terra/EyeAncients.h);
 	//  Fnord = I MORTI RISORGONO dal terreno: una parte dei caduti li' intorno (non tutti), coi teschi, combattono per i Fnord.
 	AEyeTerraDirector* D = AEyeTerraDirector::Get(this);
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
@@ -136,10 +157,10 @@ void AEyeWar::CallFaction(AEyeSurvivor* By, int32 F, const FVector& At)
 	}
 	else if (F == 1)
 	{
-		for (int32 i = 0; i < 4; ++i)
+		for (int32 i = 0; i < 9; ++i)
 		{
-			const FVector P = Ground(Ring(i, 4, 1200.f)) + FVector(0.f, 0.f, 900.f);
-			if (AEyeTerraEnemy* E = D->SpawnEnemy(EEyeEnemyKind::Seraph, P)) { E->SetTeam(Team, bHostile); ++Made; }
+			const FVector P = Ground(Ring(i, 9, 1200.f)) + FVector(0.f, 0.f, 900.f);
+			if (AEyeTerraEnemy* E = D->SpawnEnemy(i % 4 == 0 ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit, P)) { E->MakeSoldier(1, !bHostile); ++Made; }
 			if (FX) { FX->Sparks(P, FVector::UpVector, 30, FLinearColor(1.f, 0.9f, 0.6f), 1400.f); }
 		}
 	}
@@ -196,17 +217,17 @@ const TCHAR* EyeGeneral::Name(uint8 Order)
 
 int32 AEyeWar::TestMapPage = -1;
 
-float AEyeWar::GetMaxCP() const { return 100.f; }
+// PIU' COSE POSSIEDI NEL SISTEMA SOLARE, PIU' RINFORZI CHIAMI (regola di Manu): i numeri sono in Terra/EyeHoldings.cpp
+float AEyeWar::GetMaxCP() const
+{
+	const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
+	return Me ? (float)EyeConquest::Holdings(this, Me->GetFaction()).MaxPoints(EyeFrontline::On(this)) : 100.f;
+}
 
 float AEyeWar::GetCPRate() const
 {
 	const AEyeSurvivor* Me = EyeNet::LocalSurvivor(this);
-	const FEyeNetConquest* S = ConquestOf(this);
-	if (!Me || !S) { return 0.5f; }
-	int32 N = 0;
-	for (uint8 O : S->Owners) { N += O == Me->GetFaction() ? 1 : 0; }
-	// PIU' BASI = PIU' SUPPORTO: mezzo punto al secondo, piu' un po' per ogni punto della fazione
-	return FMath::Min(0.5f + 0.04f * N, 4.f);
+	return Me ? EyeConquest::Holdings(this, Me->GetFaction()).PerMinute() / 60.f : 0.5f;
 }
 
 bool AEyeWar::IsGeneralWheelOpen(const UObject* Ctx)
@@ -250,7 +271,23 @@ void AEyeWar::UpdateGeneral(float Dt, AEyeSurvivor* Me)
 		else if (OS == 4 && OT > 29.f) { FScreenshotRequest::RequestScreenshot(TEXT("EyeOrdini_2_chiamata"), true, false); OS = 5; }
 		else if (OS == 5 && OT > 31.f) { FGenericPlatformMisc::RequestExit(false); OS = 6; }
 	}
-	CP = FMath::Min(GetMaxCP(), CP + GetCPRate() * Dt);
+	if (EyeFrontline::On(this))
+	{
+		// (regola di Manu) GUERRA INFINITA: i punti comando arrivano ogni dieci minuti a ogni giocatore, tanti quanto possiede la sua fazione
+		const FEyeNetConquest* Cq = ConquestOf(this);
+		const int32 Beat = Cq ? FMath::FloorToInt(Cq->Clock / EyeConquest::GrantEvery) : -1;
+		const EyeConquest::FHoldings Hold = EyeConquest::Holdings(this, Me->GetFaction());
+		if (Beat >= 0 && Beat != CPBeat && Hold.Cities > 0)
+		{
+			const bool bFirst = CPBeat < 0;
+			CPBeat = Beat;
+			CP = bFirst ? (float)Hold.Grant() : FMath::Min(GetMaxCP(), CP + Hold.Grant());
+			if (!bFirst) { Me->ShowMessage(FString::Printf(TEXT("+%d PUNTI COMANDO: PIANETI %d, CITTA' %d"), Hold.Grant(), Hold.Planets, Hold.Cities), 5.f, true); }
+			UE_LOG(LogTemp, Display, TEXT("EyeWar: arrivano %d punti comando (pianeti %d, citta' %d, fronte %d), ora %d"), Hold.Grant(), Hold.Planets, Hold.Cities, Hold.Front, FMath::FloorToInt(CP));
+		}
+	}
+	else { CP = FMath::Min(GetMaxCP(), CP + GetCPRate() * Dt); }
+	AncientReward(Me);   // (Claude di Manu) il premio degli angeli antichi
 	static float LedTimer = 0.f;
 	LedTimer -= Dt;
 	if (LedTimer <= 0.f)
@@ -278,6 +315,7 @@ void AEyeWar::UpdateGeneral(float Dt, AEyeSurvivor* Me)
 		{
 			FIntVector V; FVector Hit, N; float D;
 			if (W->Raycast(Cam, Dir, 60000.f, V, Hit, N, D)) { AimAt = Hit; }
+			else if (AimOrder == EyeGeneral::Cruiser && EyeFrontline::On(this)) { AimAt = EyeFrontline::LookGround(this, Cam, Dir); }   // (Claude di Manu) l'incrociatore si fa scendere anche lontano, o guardando dalla nave
 		}
 		if (AimAge > 0.15f && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
 		{
@@ -319,9 +357,9 @@ void AEyeWar::UpdateGeneral(float Dt, AEyeSurvivor* Me)
 		WheelPick = -1;
 		if (O == 255) { return; }
 		if (O == EyeGeneral::Workers) { Me->OpenMenu(EEyeMenu::Workers); return; }   // (Claude di Manu) si sceglie cosa rifare
-		if (CP < EyeGeneral::Cost(O))
+		if (const float Price = OrderCost(O, Me->GetActorLocation()); CP < Price)
 		{
-			Me->ShowMessage(FString::Printf(TEXT("%s: SERVONO %d PUNTI COMANDO (NE HAI %d)"), EyeGeneral::Name(O), FMath::RoundToInt(EyeGeneral::Cost(O)), FMath::FloorToInt(CP)), 2.5f);
+			Me->ShowMessage(FString::Printf(TEXT("%s: SERVONO %d PUNTI COMANDO (NE HAI %d)"), EyeGeneral::Name(O), FMath::RoundToInt(Price), FMath::FloorToInt(CP)), 2.5f);
 		}
 		else if (EyeGeneral::NeedsPlace(O))
 		{
@@ -342,14 +380,16 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 	if (F < 0 || F > 2) { return false; }
 	const FEyeNetConquest* S = ConquestOf(this);
 	if (!S || S->Owners.Num() == 0) { return false; }
-	const float Cost = EyeGeneral::Cost(Order);
+	const FVector Pay = bUseAimAt ? AimAt : Me->GetActorLocation();
+	const bool bLand = Order == EyeGeneral::Cruiser && EyeFrontline::On(this);   // (Claude di Manu) in guerra infinita l'incrociatore atterra e fa da casa base
+	const float Cost = OrderCost(Order, Pay);
 	if (CP < Cost)
 	{
 		Me->ShowMessage(FString::Printf(TEXT("%s: SERVONO %d PUNTI COMANDO (NE HAI %d)"), EyeGeneral::Name(Order), FMath::RoundToInt(Cost), FMath::FloorToInt(CP)), 2.5f);
 		return false;
 	}
 	// (Claude di Manu) le risorse di guerra della fazione
-	const int32 Stuff = EyeGeneral::GoodsCost(this, Order, F);
+	const int32 Stuff = OrderGoods(Order, Pay);
 	if (EyeConquest::GoodsOf(this, F) < Stuff)
 	{
 		Me->ShowMessage(FString::Printf(TEXT("%s: SERVONO %d RISORSE DI GUERRA (LA FAZIONE NE HA %d)"), EyeGeneral::Name(Order), Stuff, EyeConquest::GoodsOf(this, F)), 2.5f);
@@ -371,7 +411,16 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 	// (Manu) l'assalto su una citta' scelta sulla mappa vale come l'offensiva: conta il corridoio, non dove sei
 	const bool bFar = Order >= EyeGeneral::Offensive || (Order == EyeGeneral::Assault && Arg >= 0);
 	// (Claude di Manu) LA GUERRA A CORRIDOIO: gli aiuti solo nelle zone amiche o accanto a una amica
-	if (!bFar)
+	if (bLand)
+	{
+		FString Why;
+		int32 City = -1;
+		FVector Spot;
+		if (!EyeFrontline::LandingSpot(this, F, At, City, Spot, &Why)) { Me->ShowMessage(Why, 4.f, true); if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play2D(TEXT("empty"), 0.5f, 0.8f); } return false; }
+		if (EyeFrontline::NextSlot(this, PlanetAtWorld(At.X), F) < 0) { Me->ShowMessage(TEXT("SU QUESTO PIANETA AVETE GIA' DUE INCROCIATORI A TERRA"), 3.5f, true); return false; }
+		Arg = City;
+	}
+	else if (!bFar)
 	{
 		FString Why;
 		if (Order != EyeGeneral::Workers && !EyeConquest::CanCallHelp(this, From, F, &Why))   // (gli operai si mandano sempre)
@@ -409,14 +458,14 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 		}
 	}
 	// controlli (anche chi ospita li rifa')
-	if (Order == EyeGeneral::Reinforce && S->Reserve.IsValidIndex(F) && S->Reserve[F] < ReinforceTroops)
+	if (Order == EyeGeneral::Reinforce && S->Reserve.IsValidIndex(F) && S->Reserve[F] < SquadMen)
 	{
-		Me->ShowMessage(TEXT("LA RISERVA DELLA FAZIONE E' VUOTA: CONQUISTA PIU' PUNTI"), 3.f);
+		Me->ShowMessage(TEXT("LA RISERVA DELLA FAZIONE E' VUOTA: CRESCE COI PIANETI E LE CITTA' CHE TENETE"), 3.f);
 		return false;
 	}
-	if (Order == EyeGeneral::Tanks && S->Reserve.IsValidIndex(F) && S->Reserve[F] < TankTroops)
+	if (Order == EyeGeneral::Tanks && S->Reserve.IsValidIndex(F) && S->Reserve[F] < TankTroops * 2)
 	{
-		Me->ShowMessage(TEXT("LA RISERVA DELLA FAZIONE E' VUOTA: CONQUISTA PIU' PUNTI"), 3.f);
+		Me->ShowMessage(TEXT("LA RISERVA DELLA FAZIONE E' VUOTA: CRESCE COI PIANETI E LE CITTA' CHE TENETE"), 3.f);
 		return false;
 	}
 	if (Order == EyeGeneral::Assault)
@@ -447,13 +496,13 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 			if (Arg < 0) { Me->ShowMessage(TEXT("OPERAI: QUI NON C'E' NIENTE DI VOSTRO DA RIFARE"), 3.f); return false; }
 		}
 	}
-	if (Order == EyeGeneral::Cruiser)
+	if (Order == EyeGeneral::Cruiser && !bLand)
 	{
 		Arg = CityAt(this, bUseAimAt ? At : From, 40000.f);
 		if (Arg < 0) { Me->ShowMessage(TEXT("INCROCIATORE: PUNTA UNA CITTA' (GUARDALA E CLICCA)"), 3.f); return false; }
 		// (Manu) uno ogni 20 minuti, e solo se della citta' ne tenete piu' di meta'
 		const double Now = GetWorld()->GetTimeSeconds();
-		const double Every = EyeConquest::HasBonus(this, F, EBonus::Hangar) ? 720.0 : 1200.0;   // (Claude di Manu) con un hangar torna prima
+		const double Every = FMath::Max(480.0, (EyeConquest::HasBonus(this, F, EBonus::Hangar) ? 720.0 : 1200.0) - 60.0 * (EyeConquest::Holdings(this, F).Planets - 1));   // (Claude di Manu) con un hangar torna prima, e un minuto prima per ogni pianeta conquistato
 		if (Now - CruiserCalledAt < Every)
 		{
 			const int32 Left = FMath::CeilToInt((Every - (Now - CruiserCalledAt)) / 60.0);
@@ -481,7 +530,7 @@ bool AEyeWar::IssueOrder(uint8 Order, int32 Arg)
 		ServerOrder(Me, Order, At, From, Arg, F);
 	}
 	CP -= Cost;
-	if (Order == EyeGeneral::Cruiser) { CruiserCalledAt = GetWorld()->GetTimeSeconds(); }
+	if (Order == EyeGeneral::Cruiser && !bLand) { CruiserCalledAt = GetWorld()->GetTimeSeconds(); }
 	LastOrder = Order;
 	OrderFlash = 2.5f;
 	if (UEyeSfx* Sfx = UEyeSfx::Get(this)) { Sfx->Play2D(Order >= EyeGeneral::Reinforce ? TEXT("bell") : TEXT("whistle"), 0.35f, Order >= EyeGeneral::Reinforce ? 1.2f : 1.6f); }
@@ -508,6 +557,16 @@ void AEyeWar::ServerOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, cons
 	{
 		if (By && By->IsLocallyControlled()) { By->ShowMessage(Msg, 3.f); }
 	};
+	// (Claude di Manu, regola di Manu) in guerra infinita l'incrociatore ATTERRA: e' la casa base di li' (Terra/EyeCruiserBase.cpp)
+	if (Order == EyeGeneral::Cruiser && EyeFrontline::On(this))
+	{
+		const int32 Price = EyeFrontline::NextSlot(this, PlanetAtWorld(At.X), F) == 0 ? 0 : 100;
+		FString Why;
+		if (!S->Goods.IsValidIndex(F) || S->Goods[F] < Price) { Tell(TEXT("NON CI SONO ABBASTANZA RISORSE DI GUERRA")); return; }
+		if (!LandBase(*S, F, At, GeneralName(By), &Why)) { Tell(Why); return; }
+		S->Goods[F] -= Price;
+		return;
+	}
 	// (Claude di Manu) il corridoio: chi ospita lo ricontrolla (gli ordini arrivano anche dalla rete)
 	const bool bFar = Order >= EyeGeneral::Offensive || (Order == EyeGeneral::Assault && L->Cities.IsValidIndex(Arg) && CityAt(this, From, 25000.f) != Arg);
 	if (bFar ? (L->Cities.IsValidIndex(Arg) && !EyeConquest::InCorridor(this, Arg, F)) : (Order != EyeGeneral::Workers && !EyeConquest::CanCallHelp(this, From, F))) { return; }   // (gli operai si mandano sempre)
@@ -534,19 +593,23 @@ void AEyeWar::ServerOrder(AEyeSurvivor* By, uint8 Order, const FVector& At, cons
 	case EyeGeneral::Tanks:
 	{
 		const bool bTanks = Order == EyeGeneral::Tanks;
-		const int32 Troops = bTanks ? TankTroops : ReinforceTroops;
-		if (!S->Reserve.IsValidIndex(F) || S->Reserve[F] < Troops) { Tell(TEXT("LA RISERVA DELLA FAZIONE E' VUOTA")); break; }
-		S->Reserve[F] -= Troops;
+		// (Claude di Manu) quanti ne arrivano dipende da quello che la fazione possiede
+		const int32 Carts = EyeConquest::Holdings(this, F, true).Tanks() + (EyeConquest::HasBonus(this, F, EBonus::Factory) ? 1 : 0);
+		const int32 Troops = bTanks ? TankTroops * Carts : MenToCall(this, *S, F);
+		if (!S->Reserve.IsValidIndex(F) || Troops <= 0 || S->Reserve[F] < (bTanks ? TankTroops * 2 : Troops)) { Tell(TEXT("LA RISERVA DELLA FAZIONE E' VUOTA")); break; }
+		S->Reserve[F] = FMath::Max(0, S->Reserve[F] - Troops);
+		UE_LOG(LogTemp, Display, TEXT("EyeWar: i %s chiamano %d %s, in riserva ne restano %d"), SideName(F), bTanks ? Carts : Troops, bTanks ? TEXT("carri") : TEXT("uomini"), S->Reserve[F]);
 		// arrivano nella citta' dove sei: da adesso sono truppe di quella battaglia (restano anche quando te ne vai)
 		// (Manu) dove hai scelto col clic (fino a 600 m da te), se no davanti a te
 		const FVector Fwd = By ? By->GetActorForwardVector().GetSafeNormal2D() : FVector::ForwardVector;
 		const FVector Drop = FVector::Dist2D(At, From) < 60000.f ? At : From + Fwd * 1200.f;
-		const int32 City = CityAt(this, Drop, 25000.f);
+		int32 City = CityAt(this, Drop, 25000.f);
+		if (EyeFrontline::On(this) && City < 0) { City = EyeFrontline::CityFor(this, Drop); }   // (Claude di Manu) chiamati al campo dell'incrociatore, combattono per quella citta'
 		if (City >= 0 && S->Garrison.IsValidIndex(City * Sides + F))
 		{
 			S->Garrison[City * Sides + F] = (uint16)FMath::Min(65000, (int32)S->Garrison[City * Sides + F] + Troops);
 		}
-		H->DropIn(City, F, bTanks ? 0 : Troops, bTanks ? (EyeConquest::HasBonus(this, F, EBonus::Factory) ? 3 : 2) : 0, Drop, By);
+		H->DropIn(City, F, bTanks ? 0 : Troops, bTanks ? Carts : 0, Drop, By);
 		if (City >= 0) { Announce(FString::Printf(TEXT("%s CHIAMA %s SU %s"), *GeneralName(By), bTanks ? TEXT("I CARRI ARMATI") : TEXT("I RINFORZI"), *L->Cities[City].Name), From, 60000.f); }
 		break;
 	}
@@ -630,6 +693,8 @@ void AEyeTerraController::Server_General_Implementation(uint8 Order, FVector_Net
 	AEyeSurvivor* P = Cast<AEyeSurvivor>(GetPawn());
 	AEyeWar* W = AEyeWar::Get(this);
 	if (!P || !W || P->IsDead()) { return; }
+	if (Order >= EyeGeneral::BaseFly && Order <= EyeGeneral::BaseBack) { W->BaseOrder(P, Order, At, From, Arg); return; }   // (Claude di Manu) la casa base guidata
+	if (Order == EyeGeneral::BaseDown) { W->BaseLost(Arg / 2, FMath::Min<int32>(Faction, 2), Arg & 1); return; }   // (Claude di Manu) la casa base che ha abbattuto lui, lontano da chi ospita
 	// la fazione e' quella del giocatore (non quella scritta nel messaggio)
 	W->ServerOrder(P, Order, At, From, Arg, P->GetFaction());
 	(void)Faction;

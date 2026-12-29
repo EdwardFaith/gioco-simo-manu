@@ -52,6 +52,7 @@ namespace EyeCruiser
 		float GroundOff = 8000.f;
 		/** 0 nave, 1 carro armato. */
 		float Ground = 0.f;
+		float Open = 0.f;   // (Claude di Manu) le porte: 0 chiuse, 1 aperte (solo la casa base a terra; Terra/EyeCruiserDrive.cpp)
 		float Walk = 0.f;   // il passo delle zampe (cresce quando si muove a terra)
 		bool bModels = false;
 	};

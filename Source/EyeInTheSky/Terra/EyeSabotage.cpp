@@ -172,7 +172,7 @@ void AEyeWar::ServerSabotage(AEyeSurvivor* P, int32 Id, const FVector& At, const
 		UE_LOG(LogTemp, Display, TEXT("EyeSabotaggio: tolta da un giocatore dei %s"), SideName(Side));
 		return;
 	}
-	if (I != INDEX_NONE || Side == Own || LifeOf(*S, Id) <= 0 || FVector::Dist2D(At, FeetOf(this, L, Id)) > 1500.f || ((Id & CoreBit) && !EyeFrontline::Fights(this, CityOf(L, Id)))) { return; }
+	if (I != INDEX_NONE || Side == Own || LifeOf(*S, Id) <= 0 || FVector::Dist2D(At, FeetOf(this, L, Id)) > 1500.f || ((Id & CoreBit) && !HasCore(this, CityOf(L, Id)))) { return; }
 	FEyeNetSabotage& X = S->Sabotages.AddDefaulted_GetRef();
 	X.Id = Id; X.Side = (uint8)Side; X.Left = (uint8)EyeSabotage::Fuse; X.At = At; X.N = N; X.Fuse = EyeSabotage::Fuse; X.bLive = true;
 	Announce(FString::Printf(TEXT("CARICA SUL GENERATORE DI %s: SCOPPIA FRA VENTI SECONDI"), *NameOf(L, Id)), At, 60000.f);
@@ -356,7 +356,7 @@ void AEyeWar::UpdateSabotage(float Dt, AEyeSurvivor* Me)
 			N = FVector::UpVector;
 		}
 	}
-	if (Id < 0 || LifeOf(*S, Id) <= 0 || KeeperOf(this, L, Id) == F || ((Id & CoreBit) && !EyeFrontline::Fights(this, CityOf(L, Id)))) { SabHold = 0.f; return; }
+	if (Id < 0 || LifeOf(*S, Id) <= 0 || KeeperOf(this, L, Id) == F || ((Id & CoreBit) && !HasCore(this, CityOf(L, Id)))) { SabHold = 0.f; return; }
 	SabHold = bDown ? SabHold + Dt : 0.f;
 	Me->ShowMessage(SabHold > 0.f ? FString::Printf(TEXT("PIANTI LA CARICA%s"), *FString::ChrN(1 + FMath::FloorToInt(SabHold * 4.f), TEXT('.'))) : FString(TEXT("TIENI [F]: PIANTA LA CARICA SUL GENERATORE")), 0.6f);
 	if (SabHold >= EyeSabotage::PlantHold) { SabHold = -1.f; AskSabotage(Me, Id, Hit, N, true); }

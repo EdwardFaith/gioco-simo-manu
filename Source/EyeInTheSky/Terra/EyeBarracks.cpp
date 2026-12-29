@@ -778,9 +778,11 @@ void AEyeWar::CapturePoint(FEyeNetConquest& S, int32 Point, int32 Side)
 {
 	const FLayout* L = EyeConquest::Get(this);
 	const FPoint& Pt = L->Points[Point];
+	const int32 Was = PointOwner(this, Point);
 	SetPointOwner(S, Point, Side);
 	DropShield(S, Point, Side, nullptr);   // (Claude di Manu) presa: niente scudo finche' gli operai del nuovo padrone non lo rialzano
 	const FCityInfo& CI = L->Cities[Pt.City];
+	if (Point == CI.FirstPoint) { NewCore(S, Pt.City, Side); PlanetTaken(S, Pt.City, Side, Was); }   // (regola di Manu) preso il palazzo, la citta' e' sua: nasce il suo nucleo
 	if (FEyeNetCityRound* R = S.Rounds.FindByPredicate([&Pt](const FEyeNetCityRound& X) { return X.City == Pt.City; }); R && R->Left > 0.f)
 	{
 		R->Score(Side) += 250;
@@ -886,7 +888,7 @@ int32 AEyeWar::NearestRuin(int32 City, const FVector& At, int32 ForSide) const
 int32 AEyeWar::JobAt(int32 Point, int32 ForSide) const
 {
 	const FLayout* L = EyeConquest::Get(this);
-	if (Point >= 0 && (Point & CoreBit)) { const int32 C = JobCity(Point); return C >= 0 && EyeFrontline::Fights(this, C) && CityGovernor(this, C) == ForSide && !IsCut(this, C) && EyeConquest::CoreHP(this, C) < 60 ? JobCore : JobNone; }
+	if (Point >= 0 && (Point & CoreBit)) { const int32 C = JobCity(Point); return C >= 0 && HasCore(this, C) && CityGovernor(this, C) == ForSide && !IsCut(this, C) && EyeConquest::CoreHP(this, C) < 60 ? JobCore : JobNone; }
 	if (!L || !L->Points.IsValidIndex(Point) || PointOwner(this, Point) != ForSide) { return 0; }
 	const int32 HP = BarracksHP(this, Point);
 	if (HP <= 0) { return JobRuin; }
@@ -1335,7 +1337,7 @@ void AEyeWar::UpdateDefenses(FBarracksVis& V, int32 p, float Dt, AEyeSurvivor* M
 		float BestD = FlakCapRange;
 		for (int32 i = 0; i < SkyW->NumCapitals(); ++i)
 		{
-			if (SkyW->GetCapitalSide(i) == Own || SkyW->IsCapitalSinking(i)) { continue; }
+			if (SkyW->GetCapitalSide(i) == Own || SkyW->IsCapitalSinking(i) || SkyW->IsBase(i)) { continue; }   // (Claude di Manu) a terra sono fuori tiro: per questo si atterra lontano
 			const FVector D = SkyW->GetCapitalCenter(i) - Base;
 			const float Dist = D.Size() - SkyW->GetCapitalLength(i) * 0.4f;
 			if (D.Z < 800.f || Dist > BestD) { continue; }

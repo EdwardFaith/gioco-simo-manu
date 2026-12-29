@@ -288,6 +288,7 @@ void AEyeTerraPlaces::SpawnWaiting()
 		AEyeTerraEnemy* E = SpawnNpc(*A, N.Kind, N.At.X, N.At.Y, N.At.Z, N.Team, N.bHostile || Angry.Contains(N.Place), N.bArmed, N.HomeR, N.Trader);
 		// (Claude di Simo) la guarnigione di una luna veste i colori di chi la tiene
 		if (const int32 Lord = E && A->P.Type == EPlace::MoonBase ? EyeMoons::OwnerOf(this, EyeMoons::BodyOfPlace(A->P.Id)) : -1; Lord >= 0 && Lord < 3) { E->MakeSoldier(Lord, false); }
+		if (E && A->P.Type == EPlace::CelestialBase) { E->MakeSoldier(1, false); }
 		if (const int32 Lord = E && A->P.Type == EPlace::Prize ? EyePosts::OwnerOf(this, A->P.Id) : -1; Lord >= 0) { E->MakeSoldier(Lord, false); }
 		return;
 	}
@@ -362,11 +363,10 @@ void AEyeTerraPlaces::Activate(FActive& A)
 	}
 	case EPlace::CelestialBase:
 	{
-		for (int32 i = 0; i < 3; ++i)
+		for (int32 i = 0; i < 6; ++i)
 		{
 			const FVector2D S = Ring(0.9f);
-			const float Z = G + 30.f + i * 8.f;
-			Npc(i == 2 ? EEyeEnemyKind::Wheel : EEyeEnemyKind::Celestial, S.X, S.Y, Z, EyeTeam::Celestials, true, true, R);
+			Npc(i == 2 ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit, S.X, S.Y, G, EyeTeam::Bandits, true, true, R);   // (Claude di Manu) i Fedeli di guardia: gli angeli giganti stanno solo nelle rovine
 		}
 		break;
 	}

@@ -333,8 +333,8 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		float LY = Y + 80.f * U;
 		for (uint8 o = 0; bOrders && o < EyeGeneral::WheelOrders; ++o)
 		{
-			const float Cost = EyeGeneral::Cost(o);
-			const int32 Stuff = EyeGeneral::GoodsCost(this, o, Mine);
+			const float Cost = War->OrderCost(o, P->GetActorLocation());
+			const int32 Stuff = War->OrderGoods(o, P->GetActorLocation());
 			const bool bOk = Cp >= Cost && GoodsOf(this, Mine) >= Stuff;
 			// (Manu) niente piu' tasti F: si danno dalla ruota (BLOC MAIUSC)
 			const TCHAR* Nm = o == EyeGeneral::Call ? EyeGeneral::CallName(Mine) : EyeGeneral::Name(o);
@@ -347,7 +347,19 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 	if (War->GetAimOrder() >= 0)
 	{
 		const FVector Sp = Canvas->Project(War->GetAimAt());
-		const FLinearColor C = War->GetAimOrder() == EyeGeneral::Attack ? SideColor(Mine) : FLinearColor(1.f, 0.25f, 0.1f);
+		// (Claude di Manu) l'incrociatore: verde dove puo' atterrare, e se no si dice perche'
+		const bool bLand = War->GetAimOrder() == EyeGeneral::Cruiser && EyeFrontline::On(this);
+		bool bLandOk = false;
+		if (bLand)
+		{
+			FString Why;
+			int32 To = -1;
+			FVector Spot;
+			bLandOk = EyeFrontline::LandingSpot(this, Mine, War->GetAimAt(), To, Spot, &Why);
+			const FString Say = bLandOk ? FString::Printf(TEXT("QUI VA BENE: SARA' LA CASA BASE PER PRENDERE %s"), *EyeConquest::Get(this)->Cities[To].Name) : Why;
+			Text(Say, SW * 0.5f, SH * 0.735f, bLandOk ? FLinearColor(0.35f, 1.f, 0.4f) : FLinearColor(1.f, 0.45f, 0.2f), 0.62f * U, true);
+		}
+		const FLinearColor C = bLand ? (bLandOk ? FLinearColor(0.35f, 1.f, 0.4f) : FLinearColor(1.f, 0.25f, 0.1f)) : War->GetAimOrder() == EyeGeneral::Attack ? SideColor(Mine) : FLinearColor(1.f, 0.25f, 0.1f);
 		if (Sp.Z > 0.f)
 		{
 			const float R = 26.f * U, Th = 3.f * U;
@@ -370,19 +382,32 @@ void AEyeTerraHUD::DrawWarGame(AEyeSurvivor* P)
 		const float CX = SW * 0.5f, CY = SH * 0.5f, R = 215.f * U;
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.35f), 0, 0, SW, SH);
 		Text(TEXT("GLI ORDINI DEL GENERALE"), CX, CY - 12.f * U, SideColor(Mine), 0.6f * U, true);
-		Text(FString::Printf(TEXT("PUNTI COMANDO %d"), FMath::FloorToInt(War->GetCP())), CX, CY + 12.f * U, WGold, 0.56f * U, true);
+		Text(FString::Printf(TEXT("PUNTI COMANDO %d SU %d"), FMath::FloorToInt(War->GetCP()), FMath::RoundToInt(War->GetMaxCP())), CX, CY + 12.f * U, WGold, 0.56f * U, true);
+		// (Claude di Manu) da dove vengono: quello che la fazione possiede nel sistema solare (Terra/EyeHoldings.cpp)
+		const EyeConquest::FHoldings Hd = EyeConquest::Holdings(this, Mine);
+		const FEyeNetConquest* Ws = WarState(this);
+		const int32 Kept = Ws && Ws->Reserve.IsValidIndex(Mine) ? Ws->Reserve[Mine] : 0;
+		const float Nx = NextGrant(this);
+		const FString When = EyeFrontline::On(this) ? FString::Printf(TEXT("+%d FRA %d:%02d"), Hd.Grant(), (int32)Nx / 60, (int32)Nx % 60) : FString::Printf(TEXT("+%d AL MINUTO"), Hd.PerMinute());
+		Text(FString::Printf(TEXT("%s:  PIANETI %d   CITTA' %d%s"), *When, Hd.Planets, Hd.Cities, Hd.Front > 0 ? *FString::Printf(TEXT("   FRONTE %d"), Hd.Front) : TEXT("")), CX, CY + 36.f * U, Hd.bRaided ? FLinearColor(1.f, 0.4f, 0.2f) : WBone, 0.46f * U, true);
+		Text(Hd.bRaided ? FString(TEXT("CAPITALE SENZA NUCLEO: PUNTI A META'")) : FString::Printf(TEXT("UOMINI IN RISERVA %d    RISORSE %d"), Kept, GoodsOf(this, Mine)), CX, CY + 56.f * U, Hd.bRaided ? FLinearColor(1.f, 0.4f, 0.2f) : WBone, 0.46f * U, true);
 		for (int32 o = 0; o < EyeGeneral::WheelOrders; ++o)
 		{
 			const float A = o * 2.f * PI / EyeGeneral::WheelOrders;
 			const float X = CX + FMath::Sin(A) * R, Y = CY - FMath::Cos(A) * R;
 			const bool bPick = War->GetWheelPick() == o;
-			const float Cost = EyeGeneral::Cost((uint8)o);
-			const bool bOk = War->GetCP() >= Cost;
-			const float BW = 150.f * U, BH = 44.f * U;
+			const float Cost = War->OrderCost((uint8)o, P->GetActorLocation());
+			const int32 Stuff = War->OrderGoods((uint8)o, P->GetActorLocation());
+			const bool bOk = War->GetCP() >= Cost && GoodsOf(this, Mine) >= Stuff;
+			const float BW = 172.f * U, BH = 44.f * U;
 			DrawRect(bPick ? SideColor(Mine) * FLinearColor(1, 1, 1, 0.9f) : FLinearColor(0.03f, 0.03f, 0.04f, 0.85f), X - BW * 0.5f, Y - BH * 0.5f, BW, BH);
 			const FLinearColor TC = bPick ? FLinearColor::Black : (bOk ? WBone : WDim);
 			Text(o == EyeGeneral::Call ? EyeGeneral::CallName(Mine) : EyeGeneral::Name((uint8)o), X, Y - 16.f * U, TC, 0.53f * U, true);
-			Text(Cost > 0.f ? FString::Printf(TEXT("%d PUNTI"), FMath::RoundToInt(Cost)) : FString(TEXT("GRATIS")), X, Y + 2.f * U, bPick ? FLinearColor::Black : WGold, 0.45f * U, true);
+			FString Pay = Cost > 0.f ? FString::Printf(TEXT("%d PUNTI"), FMath::RoundToInt(Cost)) : FString(TEXT("GRATIS"));
+			if (o == EyeGeneral::Reinforce) { Pay += FString::Printf(TEXT(" - %d UOMINI"), FMath::Min(Hd.Squads(), Kept / 12) * 12); }
+			else if (o == EyeGeneral::Tanks) { Pay += FString::Printf(TEXT(" - %d CARRI"), Hd.Tanks() + (HasBonus(this, Mine, EBonus::Factory) ? 1 : 0)); }
+			else if (Stuff > 0) { Pay += FString::Printf(TEXT(" - %d RISORSE"), Stuff); }
+			Text(Pay, X, Y + 2.f * U, bPick ? FLinearColor::Black : WGold, 0.45f * U, true);
 		}
 	}
 }

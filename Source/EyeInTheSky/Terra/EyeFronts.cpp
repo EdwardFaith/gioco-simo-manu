@@ -83,16 +83,18 @@ void AEyeWar::UpdateFronts(float Dt, AEyeSurvivor* Me)
 		}
 	};
 	// (guerra infinita) il corridoio di ogni fazione
-	if (const EyeFrontline::FGraph* G = EyeFrontline::Graph(this); G && W && Me)
+	if (const EyeFrontline::FGraph* G = Me ? EyeFrontline::GraphOf(this, EyeFrontline::Here(Me)) : nullptr; G && W && Me)
 	{
 		const int32 Gov = CityGovernor(this, G->City);
 		for (int32 s = 0; s < 3; ++s) for (int32 k = 0; k < EyeFrontline::NumLines; ++k)
 		{
 			const FVector& At = G->Line[s][k];
+			if (!G->Has[s]) { continue; }
 			if (FVector::Dist2D(At, Me->GetActorLocation()) > FrontViewDist || !W->IsGeneratedAt(At)) { continue; }
-			const bool bHeld = k < EyeFrontline::Lines(this, s);
+			const bool bHeld = k < EyeFrontline::Lines(this, s, G->City);
 			const int32 Side = bHeld ? s : Gov;
-			const int64 Key = (1LL << 50) | ((int64)G->City << 16) | (s << 8) | (k << 4) | Side;
+			const int64 Dir8 = FMath::RoundToInt(FRotator::ClampAxis(G->CampYaw[s]) * 0.5f);   // (Claude di Manu) se l'incrociatore atterra da un'altra parte le trincee si rifanno la'
+			const int64 Key = (1LL << 50) | (Dir8 << 32) | ((int64)G->City << 16) | (s << 8) | (k << 4) | Side;
 			Want.Add(Key);
 			if (FrontVis.Contains(Key)) { continue; }
 			const FVector Out = (G->Camp[s] - G->Line[s][0]).GetSafeNormal2D();

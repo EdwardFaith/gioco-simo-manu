@@ -1,4 +1,6 @@
 #include "Terra/EyeTerraEnemy.h"
+#include "Terra/EyeAncients.h"
+#include "Terra/EyeWar.h"
 #include "Terra/EyeTripRide.h"
 #include "Terra/EyeClassWork.h"
 #include "Terra/EyeMates.h"
@@ -93,7 +95,7 @@ int32 AEyeTerraEnemy::KindFaction(EEyeEnemyKind K)
 	switch (K)
 	{
 	case EEyeEnemyKind::Raider: case EEyeEnemyKind::Cutter: return 0;
-	case EEyeEnemyKind::Celestial: case EEyeEnemyKind::Seraph: case EEyeEnemyKind::Wheel: return 1;
+	// (regola di Manu) gli angeli giganti che volano non sono piu' dei Fedeli: sono di nessuno e sparano a tutti (Terra/EyeAncients.h)
 	case EEyeEnemyKind::Spider: return 2;
 	default: return -1;
 	}
@@ -454,6 +456,16 @@ void AEyeTerraEnemy::ReBlock()
 {
 	if (Torso != INDEX_NONE) { EyeBlocks::Blockify(Parts[Torso].Pivot, BlockRes(), true); }
 	if (Head != INDEX_NONE) { EyeBlocks::Blockify(Parts[Head].Pivot, BlockRes(), true); }
+}
+
+void AEyeTerraEnemy::MakeAncient(uint64 Id)
+{
+	PlaceId = Id;
+	Team = EyeTeam::Celestials;
+	bHostileToPlayer = true;
+	Health *= 3.f;
+	for (FEyeBodyPart& P : Parts) { P.HP *= 3.f; P.MaxHP *= 3.f; }
+	SetActorScale3D(FVector(1.6f));
 }
 
 void AEyeTerraEnemy::MakeSkull()
@@ -1068,6 +1080,7 @@ void AEyeTerraEnemy::Die(const FVector& Dir, AActor* Killer, int32 Style)
 	{
 		Pl->OnNpcDied(this, Killer);
 	}
+	if (PlaceId >= EyeAncients::Tag && PlaceId < EyeAncients::Tag + 1000) { if (AEyeWar* War = AEyeWar::Get(this)) { War->AncientDown((int32)(PlaceId - EyeAncients::Tag), Killer, GetCenter()); } }   // (Claude di Manu)
 	if (IsCelestial())
 	{
 		if (AEyeTerraFX* FX = AEyeTerraFX::Get(this))

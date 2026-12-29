@@ -51,7 +51,7 @@ void AEyeWar::CoreTest(float Dt, AEyeSurvivor* Me)
 		for (int32 c = 0; c < L->Cities.Num(); ++c)
 		{
 			const FVector C = L->Cities[c].Center();
-			if (IsFriendly(this, c, F) || (Style >= 0 && CityGovernor(this, c) != Style)) { continue; }
+			if (IsFriendly(this, c, F) || !HasCore(this, c) || (Style >= 0 && CityGovernor(this, c) != Style)) { continue; }
 			const double D = FVector::DistSquared2D(Me->GetActorLocation(), C);
 			if (D < Best) { Best = D; City = c; }
 		}

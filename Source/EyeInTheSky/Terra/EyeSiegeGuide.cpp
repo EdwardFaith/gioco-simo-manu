@@ -170,7 +170,8 @@ bool AEyeTerraHUD::DrawSiegeGuide(AEyeSurvivor* P)
 	const bool bCore = Near.Point < 0;
 	const bool bIn = !bCore && L->Points[Near.Point].Contains(P->GetActorLocation());
 	const FLinearColor AC = AimColor(Near.bShield || bCore);
-	const float H = (54.f + 31.f * 2.f + 102.f) * U;
+	const bool bHasCore = HasCore(this, V.City);   // (regola di Manu) le citta' dei predoni non hanno il nucleo: due passi, non tre
+	const float H = (54.f + 31.f * (bHasCore ? 2.f : 1.f) + 102.f) * U;
 	DrawRect(FLinearColor(0.004f, 0.01f, 0.016f, 0.74f), X, Y, W, H);
 	DrawRect(SideColor(P->GetFaction()), X, Y, 4.f * U, H);
 	Text(FString::Printf(TEXT("PRENDI %s"), *CI.Name), X + 16.f * U, Y + 7.f * U, GGold, 0.72f * U);
@@ -182,7 +183,7 @@ bool AEyeTerraHUD::DrawSiegeGuide(AEyeSurvivor* P)
 	}
 	else if (!V.bInside) { const FString Go = TEXT("ENTRA IN CITTA'"); Text(Go, X + W - 16.f * U - TextWidth(Go, 0.46f * U), Y + 12.f * U, GBone, 0.46f * U); }
 	Y += 44.f * U;
-	for (int32 k = 1; k <= 3; ++k)
+	for (int32 k = bHasCore ? 1 : 2; k <= 3; ++k)
 	{
 		const bool bNow = k == V.Phase, bDone = k < V.Phase;
 		const FLinearColor C = bNow ? AC : (bDone ? GGreen : GDim);
@@ -192,7 +193,7 @@ bool AEyeTerraHUD::DrawSiegeGuide(AEyeSurvivor* P)
 		const float Q = 20.f * U;
 		DrawRect(C, X + 16.f * U, Y, Q, Q);
 		if (!bDone && !bNow) { DrawRect(FLinearColor(0.01f, 0.015f, 0.02f, 1.f), X + 18.f * U, Y + 2.f * U, Q - 4.f * U, Q - 4.f * U); }
-		Text(bDone ? FString(TEXT("OK")) : FString::FromInt(k), X + 26.f * U, Y + 2.f * U, bDone || bNow ? FLinearColor::Black : GDim, bDone ? 0.4f * U : 0.5f * U, true);
+		Text(bDone ? FString(TEXT("OK")) : FString::FromInt(bHasCore ? k : k - 1), X + 26.f * U, Y + 2.f * U, bDone || bNow ? FLinearColor::Black : GDim, bDone ? 0.4f * U : 0.5f * U, true);
 		FString Line = Steps[k - 1];
 		if (bNow && k == 2) { Line += FString::Printf(TEXT("  %d SU %d"), V.Done, V.Total); }
 		Text(Line, X + 46.f * U, Y - 1.f * U, bNow ? FLinearColor::White : C, (bNow ? 0.62f : 0.55f) * U);

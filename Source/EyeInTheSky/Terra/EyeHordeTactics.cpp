@@ -188,18 +188,20 @@ void AEyeHorde::PlanAttack(int32 City, int32 Side)
 	const EyeCityShield::FDome Dome = EyeCityShield::Shape(this, City);
 	const FVector CoreAt = L->Cities[City].CoreFeet(), Mid = L->Cities[City].Center();
 	const float FaceYaw = (Mean - Mid).Rotation().Yaw;
-	const EyeFrontline::FGraph* Fg = EyeFrontline::Graph(this);
-	const int32 Ln = Fg && Fg->City == City && Side < 3 ? EyeFrontline::Lines(this, Side) : EyeFrontline::NumLines;
+	const EyeFrontline::FGraph* Fg = EyeFrontline::GraphOf(this, City);
+	const int32 Ln = Fg && Side < 3 && Fg->Has[Side] ? EyeFrontline::Lines(this, Side, City) : EyeFrontline::NumLines;
 	int32 Raids = 0, Foot = 0, Row = 0;
 	for (int32 q : Sq) { Raids += Squads[q].bRaid ? 1 : 0; Foot += Squads[q].bTanks ? 0 : 1; }
 	const int32 WantRaids = Ln < EyeFrontline::NumLines ? Foot / 3 : FMath::Max(1, (Foot + 1) / 2);
+	// una citta' dei predoni non ha nucleo: una squadra su tre va dritta alle caserme, le altre prendono prima le trincee
+	const bool bLines = Ln < EyeFrontline::NumLines && CityGovernor(this, City) != Side;
 	for (int32 k = 0; k < Sq.Num(); ++k)
 	{
 		FSquad& Q = Squads[Sq[k]];
 		FVector Goal;
-		if (!bCoreUp) { Q.bRaid = false; }
+		if (!bCoreUp && !bLines) { Q.bRaid = false; }
 		else if (!Q.bTanks && !Q.bRaid && Raids < WantRaids) { Q.bRaid = true; ++Raids; }
-		if (bCoreUp && (Q.bRaid || (EyeCityShield::Depth(Dome, Q.Anchor) >= 1.0 && (Q.bTanks || Ln < EyeFrontline::NumLines))))
+		if (bCoreUp ? (Q.bRaid || (EyeCityShield::Depth(Dome, Q.Anchor) >= 1.0 && (Q.bTanks || Ln < EyeFrontline::NumLines))) : (bLines && !Q.bRaid && EyeCityShield::Depth(Dome, Q.Anchor) >= 1.0))
 		{
 			Q.Role = RoleAssault;
 			Q.Order = 0;

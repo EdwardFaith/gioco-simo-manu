@@ -117,10 +117,29 @@ namespace EyeConquest
 	EYEINTHESKY_API int32 HeartHP(const UObject* Ctx, int32 Point);
 	EYEINTHESKY_API int32 HeartRepair(const UObject* Ctx, int32 Point);
 	/** (Claude di Manu) IL NUCLEO DELLA CITTA' (Terra/EyeCityShield.cpp): la vita 0..100 (0 = rotto), quanto l'hanno rifatto gli operai 0..99,
-	 *  e se lo scudo della citta' e' acceso (nella guerra infinita per ora mai). */
+	 *  e se lo scudo della citta' e' acceso. */
 	EYEINTHESKY_API int32 CoreHP(const UObject* Ctx, int32 City);
 	EYEINTHESKY_API int32 CoreRepair(const UObject* Ctx, int32 City);
 	EYEINTHESKY_API bool CityShield(const UObject* Ctx, int32 City);
+	/** (regola di Manu) IL NUCLEO CE L'HANNO SOLO LE FAZIONI: le capitali e le citta' che conquistano. Quelle dei predoni hanno solo le caserme. */
+	EYEINTHESKY_API bool HasCore(const UObject* Ctx, int32 City);
+	/** (Claude di Manu) Quello che una fazione possiede nel sistema solare, e cosa le da' in battaglia (Terra/EyeHoldings.cpp). */
+	struct EYEINTHESKY_API FHoldings
+	{
+		int32 Planets = 0, Cities = 0, Front = 0;   // pianeti interi, citta' governate, punti del fronte collegati
+		bool bRaided = false;                       // le hanno rotto il nucleo della capitale: punti comando a meta'
+		int32 Grant() const;                        // guerra infinita: i punti comando che arrivano a ogni giocatore ogni dieci minuti
+		int32 PerMinute() const;                    // campagna: punti comando al minuto
+		int32 MaxPoints(bool bFrontline) const;     // quanti se ne tengono da parte
+		int32 Squads() const;                       // squadre (da 12) a ogni chiamata di rinforzi
+		int32 Tanks() const;                        // carri a ogni chiamata
+		int32 MaxReserve() const;                   // la riserva della fazione, e quanto cresce ogni dieci secondi (guerra infinita)
+		int32 ReserveGrow() const;
+	};
+	EYEINTHESKY_API FHoldings Holdings(const UObject* Ctx, int32 Side, bool bFresh = false);
+	/** Ogni quanto arrivano i punti comando in guerra infinita (secondi), e fra quanto i prossimi (uguale per tutti: viene dall'orologio della guerra). */
+	constexpr float GrantEvery = 600.f;
+	EYEINTHESKY_API float NextGrant(const UObject* Ctx);
 	/** La caserma e' protetta (dal suo generatore o dallo scudo della citta')? Il palazzo sempre: ci si alza la bandiera. */
 	EYEINTHESKY_API bool IsShielded(const UObject* Ctx, int32 Point);
 	/** Chi tiene la citta': la parte che ha tutti i punti; -1 se e' divisa (contesa). */

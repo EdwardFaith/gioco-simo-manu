@@ -1330,8 +1330,8 @@ void FEyeAvatar::Shell(UStaticMeshComponent* C, uint8 Bits, const TCHAR* Broken)
 {
 	if (!C) { return; }
 	FShell Sh;
-	Sh.C = C; Sh.Bits = Bits; Sh.Full = C->GetStaticMesh();
-	Sh.Broken = Broken ? EyeAssets::CloseBody(Broken) : nullptr;
+	Sh.C = C; Sh.Bits = Bits; Sh.Full = TStrongObjectPtr<UStaticMesh>(C->GetStaticMesh());
+	Sh.Broken = TStrongObjectPtr<UStaticMesh>(Broken ? EyeAssets::CloseBody(Broken) : nullptr);
 	Shells.Add(Sh);
 }
 
@@ -1363,7 +1363,7 @@ void FEyeAvatar::ShowBare(uint8 Bare, uint8 Lost)
 		const bool bOff = (Bare & Sh.Bits) != 0;
 		if ((New & Sh.Bits) && !Sh.bUnder && Burst < 3) { BreakFX(Sh); ++Burst; }
 		// (hidden, non visibility: la visibilita' la muovono gia' arti persi, corpo unico e veicoli)
-		if (Sh.Broken) { UStaticMesh* Want = bOff ? Sh.Broken : Sh.Full; if (Sh.C->GetStaticMesh() != Want) { Sh.C->SetStaticMesh(Want); } }
+		if (Sh.Broken.IsValid()) { UStaticMesh* Want = bOff ? Sh.Broken.Get() : Sh.Full.Get(); if (Sh.C->GetStaticMesh() != Want) { Sh.C->SetStaticMesh(Want); } }
 		else { Sh.C->SetHiddenInGame(bOff != Sh.bUnder); }
 	}
 	if (New && Owner) { if (UEyeSfx* S = UEyeSfx::Get(Owner)) { S->Play(Faction == 1 ? TEXT("glass_hit") : TEXT("metal_break"), Root->GetComponentLocation() + FVector(0.f, 0.f, 110.f), 1.f, FMath::FRandRange(0.8f, 1.05f), 5000.f); } }

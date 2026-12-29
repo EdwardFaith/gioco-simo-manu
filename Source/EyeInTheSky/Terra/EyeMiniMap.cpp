@@ -478,7 +478,7 @@ void AEyeTerraHUD::DrawMiniMap(AEyeSurvivor* P)
 	Canvas->DrawItem(Item);
 
 	// i punti della Conquista, con la lettera
-	if (const EyeFrontline::FGraph* G = EyeFrontline::On(this) ? EyeFrontline::Graph(this) : nullptr)
+	if (const EyeFrontline::FGraph* G = EyeFrontline::On(this) ? EyeFrontline::GraphOf(this, EyeFrontline::Here(EyeNet::LocalSurvivor(this))) : nullptr)
 	{
 		if (const EyeConquest::FLayout* L = EyeConquest::Get(this))
 		{

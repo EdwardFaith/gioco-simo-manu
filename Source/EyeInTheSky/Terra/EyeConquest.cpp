@@ -491,8 +491,13 @@ namespace EyeConquest
 		// (Claude di Simo) nella Conquista il corridoio non c'e': gli aiuti arrivano dappertutto nella citta' del fronte
 		if (const FEyeNetFrontline* Fr = EyeFrontline::State(Ctx))
 		{
-			if (Z == Fr->City) { return true; }
-			if (Why) { *Why = TEXT("GLI AIUTI ARRIVANO SOLO NELLA CITTA' DEL FRONTE"); }
+			// (Claude di Manu, regola di Manu) gli aiuti partono dalla CASA BASE: serve un incrociatore a terra (o la citta' dev'essere vostra)
+			if (Z >= 0 && CityGovernor(Ctx, Z) == Side) { return true; }
+			const int32 C = EyeFrontline::CityFor(Ctx, At);
+			bool bNear = Z >= 0 && Z == C;
+			for (int32 k = 0; k < 2 && !bNear; ++k) { const FEyeNetBase* B = EyeFrontline::BaseIn(Ctx, C, Side, k); bNear = B && FVector::Dist2D(B->At, At) < 40000.f; }
+			if (bNear && EyeFrontline::BaseUp(Ctx, C, Side)) { return true; }
+			if (Why) { *Why = bNear || Z == Fr->City ? TEXT("PRIMA FATE ATTERRARE L'INCROCIATORE: E' LA CASA BASE DA CUI PARTONO GLI AIUTI") : TEXT("GLI AIUTI ARRIVANO SOLO AL FRONTE, O DOVE C'E' UN VOSTRO INCROCIATORE A TERRA"); }
 			return false;
 		}
 		if (Z < 0)

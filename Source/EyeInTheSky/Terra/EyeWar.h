@@ -25,6 +25,7 @@ class UStaticMeshComponent;
 class UEyeBlockMesh;
 class UEyeMesh;
 struct FEyeNetConquest;
+struct FEyeNetBase;
 struct FEyeNetFront;
 namespace EyeCityShield { struct FDome; }
 
@@ -127,6 +128,8 @@ namespace EyeGeneral
 		Stock,           // risorse: bottino o spesa (Arg)
 		Hire,            // assolda l'avamposto dove sei
 		MoonGo,          // (Claude di Simo) la luna Arg cade sul suo pianeta nel punto At (voxel dal centro), o lo corregge mentre cade
+		BaseFly, BaseLand, BaseBack,   // (Claude di Manu) la casa base si guida: sale, si posa li' (At), torna dov'era (Arg = citta' * 2 + quale)
+		BaseDown,        // (Claude di Manu) da chi e' entrato: l'incrociatore a terra che vede lui e' abbattuto (Arg = citta' * 2 + quale)
 		Num
 	};
 	/** Gli ordini dei tasti e della ruota (tutti tranne l'offensiva dalla mappa). */
@@ -330,6 +333,26 @@ private:
 	/** Gli eventi della Conquista, una volta al secondo. */
 	void FrontEvents(FEyeNetConquest& S, const TArray<AEyeSurvivor*>& Who);
 	void TrenchTick(FEyeNetConquest& S, const TArray<class AEyeSurvivor*>& Who);   // (Claude di Manu) Terra/EyeFrontTrench.cpp
+	/** (Claude di Manu) gli incrociatori a terra, le case base (Terra/EyeCruiserBase.cpp): chi ospita. */
+	void BasesTick(FEyeNetConquest& S, const TArray<class AEyeSurvivor*>& Who);
+	void PlanetTaken(FEyeNetConquest& S, int32 City, int32 Side, int32 Was);
+public:
+	/** (Claude di Manu) gli angeli antichi, tre per pianeta (Terra/EyeAncients.cpp). */
+	void AncientsTick(FEyeNetConquest& S, float Dt);
+	void AncientDown(int32 Id, const AActor* Killer, const FVector& At);
+	void AncientReward(class AEyeSurvivor* Me);
+	bool LandBase(FEyeNetConquest& S, int32 Side, const FVector& Want, const FString& Who, FString* Why = nullptr, const FEyeNetBase* Hop = nullptr);
+	void BaseLost(int32 City, int32 Side, int32 Slot);
+	/** La casa base guidata (Terra/EyeCruiserDrive.cpp): gli ordini di chi la guida, dov'e' adesso, e il ritorno da sola. */
+	void BaseOrder(class AEyeSurvivor* By, uint8 Order, const FVector& At, const FVector& From, int32 Arg);
+	void BaseMove(const class AEyeSurvivor* By, const FVector& Pos, float Yaw);
+	void BaseReturn(FEyeNetConquest& S, FEyeNetBase& B);
+	bool BasePiloted(const FEyeNetBase& B, const TArray<class AEyeSurvivor*>& Who) const;
+	bool PayCP(float Points) { if (CP < Points) { return false; } CP -= Points; return true; }
+	/** Quanto costa un ordine dato da qui (in guerra infinita l'incrociatore cambia prezzo: il primo poco, il secondo molto). */
+	float OrderCost(uint8 Order, const FVector& At) const;
+	int32 OrderGoods(uint8 Order, const FVector& At) const;
+private:
 	void FrontTurn(FEyeNetConquest& S, const int32 Val[3]);   // (Claude di Simo) Terra/EyeFrontTurn.cpp
 	void TurnBrood(int32 Side, const FVector& At, int32 Num);
 	bool HoldDone(FEyeNetConquest& S, FEyeNetFront& F, int32 Point, int32 Taker, int32 Own, float Dt);
@@ -548,6 +571,10 @@ private:
 	float CoreScanT = 0.f;
 	void DamageCore(FEyeNetConquest& S, int32 City, float Damage, int32 BySide);
 	void CoreTick(FEyeNetConquest& S, int32 City, float Dt);
+	/** Chi ha preso il palazzo comincia il suo nucleo; e i nuclei lontani dalle battaglie si rifanno (Terra/EyeHoldings.cpp). */
+	void NewCore(FEyeNetConquest& S, int32 City, int32 Side);
+	void CoresRest(FEyeNetConquest& S, const TArray<class AEyeSurvivor*>& Who);
+	void StrategyTest(float Dt, AEyeSurvivor* Me);   // -EyeStrategiaTest (Terra/EyeStrategyTest.cpp)
 	void UpdateCores(float Dt, AEyeSurvivor* Me);
 	void CoreBeat(int32 Beat, const FVector& Mid, const FVector& Feet, int32 Own);
 	void DomeRain(const EyeCityShield::FDome& D, float Rompe, const FVector& View);
@@ -594,6 +621,7 @@ private:
 
 	// --- il generale di questo computer ---
 	float CP = 40.f;
+	int32 CPBeat = -1;   // (Claude di Manu) guerra infinita: l'ultima consegna di punti comando gia' presa
 	bool bWheel = false;
 	FVector2D WheelAim = FVector2D::ZeroVector;
 	int32 WheelPick = -1;

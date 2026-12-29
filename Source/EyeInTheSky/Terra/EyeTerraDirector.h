@@ -308,6 +308,7 @@ public:
 	UFUNCTION(Server, Reliable) void Server_CapDispatch(int32 Idx);
 	UFUNCTION(Server, Reliable) void Server_DeckImpact(int32 Idx, FVector_NetQuantize10 At, float Damage, float Radius);
 	UFUNCTION(Server, Reliable) void Server_CapCommand(int32 Idx, bool bOn);
+	UFUNCTION(Server, Unreliable) void Server_BaseMove(FVector_NetQuantize Pos, float Yaw);   // (Claude di Manu) la casa base guidata
 	UFUNCTION(Server, Unreliable) void Server_CapMove(int32 Idx, FVector_NetQuantize10 Pos, FRotator Rot);
 	/** (Claude di Simo) I BUCHI GIA' FATTI negli incrociatori del cielo (Sys 1), per chi entra. */
 	UFUNCTION(Server, Reliable) void Server_WarHoles(uint8 Sys);
@@ -354,6 +355,7 @@ public:
 	float GetDeadWait() const { return DeadWait; }
 private:
 	float DeadWait = 0.f;
+	bool bDeathMouse = false;   // (Claude di Manu) da morti si sceglie dove rinascere anche col mouse
 };
 
 /**

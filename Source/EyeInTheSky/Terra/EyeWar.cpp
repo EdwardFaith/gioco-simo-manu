@@ -145,6 +145,8 @@ void AEyeWar::Tick(float DeltaSeconds)
 	static const bool bBuilders = FParse::Param(FCommandLine::Get(), TEXT("EyeCostruttoriTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeCostruttoriSpia"));
 	if (bBuilders && Me) { BuildersTest(Dt, Me); }
 	UpdateSabotage(Dt, Me);   // (Claude delle costruzioni) le cariche sui generatori
+	static const bool bStrategy = FParse::Param(FCommandLine::Get(), TEXT("EyeStrategiaTest"));
+	if (bStrategy && Me) { StrategyTest(Dt, Me); }   // (Claude di Manu) nuclei, palazzo, punti comando, il giro dei fronti
 	static const bool bSabotage = FParse::Param(FCommandLine::Get(), TEXT("EyeSabotaggioTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeSabotaggioCasa"));
 	if (bSabotage && Me) { SabotageTest(Dt, Me); }
 	static const bool bCoreTest = FParse::Param(FCommandLine::Get(), TEXT("EyeNucleoTest"));
@@ -229,6 +231,7 @@ void AEyeWar::ServerTick(float Dt)
 	S.Clock += Dt;
 	// (Claude di Simo) nella Conquista niente turni, lune e generali: solo il fronte
 	const bool bFrontline = EyeFrontline::Playing();
+	AncientsTick(S, Dt);   // (Claude di Manu) gli angeli antichi nelle rovine, in tutti i modi (Terra/EyeAncients.cpp)
 	if (bFrontline) { FrontTick(S, Dt); }
 	else
 	{
@@ -263,7 +266,23 @@ void AEyeWar::ServerTick(float Dt)
 			Near.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
 			for (int32 k = 0; k < Near.Num() && k < 2; ++k) { Live.AddUnique(Near[k].Value); }
 		}
-		if (const FEyeNetFrontline* Fl = bFrontline ? EyeFrontline::State(this) : nullptr) { Live.Reset(); if (All.Num() > 0) { Live.Add(Fl->City); } }
+		if (const FEyeNetFrontline* Fl = bFrontline ? EyeFrontline::State(this) : nullptr) { Live.Reset(); if (All.Num() > 0) { Live.Add(Fl->City); }
+			// (Claude di Manu) gli altri pianeti dove e' atterrato un incrociatore: la battaglia e' vera quando c'e' qualcuno
+			for (const AEyeSurvivor* P : All)
+			{
+				const int32 H = P && !P->IsDead() ? EyeFrontline::Here(P) : -1;
+				if (H >= 0 && H != Fl->City && FVector::Dist2D(P->GetActorLocation(), L->Cities[H].Center()) < L->Cities[H].BattleRadius() + 60000.f && P->GetActorLocation().Z - L->Cities[H].Center().Z < 60000.f) { Live.AddUnique(H); }
+			}
+			// (Claude di Manu) L'INCURSIONE: un nemico che si avvicina a una capitale trova la guarnigione vera
+			for (const AEyeSurvivor* P : All)
+			{
+				for (int32 f = 0; P && !P->IsDead() && f < 3; ++f)
+				{
+					const int32 H = HomeCity(f);
+					if (f != (int32)P->GetFaction() && L->Cities.IsValidIndex(H) && FVector::Dist2D(P->GetActorLocation(), L->Cities[H].Center()) < L->Cities[H].BattleRadius()) { Live.AddUnique(H); }
+				}
+			}
+		}
 		if (AEyeHorde* H = AEyeHorde::Get(this)) { H->SetLive(Live); }
 	}
 	CapTimer -= Dt;
@@ -704,7 +723,7 @@ FVector AEyeWar::ArrivalDir(int32 City, int32 Side) const
 	// la direzione della citta' piu' vicina della stessa parte, sullo stesso pianeta; se no una a caso (fissa)
 	const FLayout* L = EyeConquest::Get(this);
 	if (!L || !L->Cities.IsValidIndex(City)) { return FVector::ForwardVector; }
-	if (const EyeFrontline::FGraph* FG = EyeFrontline::Graph(this); FG && FG->City == City && Side >= 0 && Side < 3) { return (FG->Camp[Side] - L->Cities[City].Center()).GetSafeNormal2D(); }   // (Claude di Simo) dal loro campo
+	if (const EyeFrontline::FGraph* FG = EyeFrontline::GraphOf(this, City); FG && Side >= 0 && Side < 3 && FG->Has[Side]) { return (FG->Camp[Side] - L->Cities[City].Center()).GetSafeNormal2D(); }   // (Claude di Simo) dal loro campo
 	const FCityInfo& CI = L->Cities[City];
 	float Best = 1e30f;
 	FVector Dir = FVector::ZeroVector;

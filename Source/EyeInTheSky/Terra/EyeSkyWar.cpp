@@ -1,6 +1,7 @@
 #include "Terra/EyeSkyWar.h"
 namespace EyeHullPhotos { void Tick(AEyeSkyWar* Sky, class AEyeSurvivor* Me, float Dt); }
 #include "Terra/EyeCityShield.h"
+#include "Terra/EyeWar.h"
 #include "Terra/EyeImpact.h"
 #include "Terra/EyeSolid.h"
 #include "Terra/EyeSkyCraft.h"
@@ -540,6 +541,28 @@ void AEyeSkyWar::NewCraft(FEyeFighter& F, int32 Idx)
 	F.Root = MakeFighter(F.Side, F.Craft);
 }
 
+/** (Claude di Manu) Lo scafo e i pezzi di un incrociatore: i tre della flotta alla nascita, i secondi quando servono (Terra/EyeCruiserBase.cpp). */
+void AEyeSkyWar::BuildCapital(FEyeCapital& C, int32 s)
+{
+	C.Side = s;
+	C.FireTimer = FMath::FRandRange(1.f, 3.f);
+	C.Root = MakeCapital(C);
+	const float Res = s == 2 ? 500.f : 400.f;
+	if (UEyeBlockMesh* BM = EyeBlocks::Blockify(C.Root, Res, false))
+	{
+		if (s == 1) { BM->Brighten(1.f, 0.1f, 0.03f); } else { BM->Brighten(2.6f, 0.16f, 0.15f); }
+		// l'ingombro vero dello scafo (per abbordarlo e per le prove)
+		FBox B(ForceInit);
+		for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : BM->Cells) { B += FVector(It.Key) * BM->Res; }
+		if (B.IsValid) { C.Hull = B.ExpandBy(BM->Res); }
+		UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: %s, %d cubetti, lungo %.0f m"), CapitalName(s), BM->NumCells(), C.Hull.GetSize().X / 100.f);
+		EyeCruiser::Build(this, C.Root, s, C.Parts);   // (Claude di Simo) prima i pezzi di Blender: i portoni li evitano
+		SolidCapital(C);   // (Claude di Manu) pieno, col dorso spianato per il ponte (Terra/EyeCruiserHull.cpp)
+	}
+	// (Claude di Simo) i pezzi fatti in Blender sopra lo scafo (dopo i cubetti: loro non diventano cubetti)
+	if (C.Parts.bModels) { C.Guns.Reset(); EyeCruiser::Guns(C.Parts, C.Guns); }
+}
+
 void AEyeSkyWar::BeginPlay()
 {
 	Super::BeginPlay();
@@ -559,25 +582,9 @@ void AEyeSkyWar::BeginPlay()
 	for (int32 s = 0; s < 3; ++s)
 	{
 		FEyeCapital& C = Capitals.AddDefaulted_GetRef();
-		C.Side = s;
 		C.Offset = Offs[s];
 		C.Yaw = Yaws[s];
-		C.FireTimer = FMath::FRandRange(1.f, 3.f);
-		C.Root = MakeCapital(C);
-		const float Res = s == 2 ? 500.f : 400.f;
-		if (UEyeBlockMesh* BM = EyeBlocks::Blockify(C.Root, Res, false))
-		{
-			if (s == 1) { BM->Brighten(1.f, 0.1f, 0.03f); } else { BM->Brighten(2.6f, 0.16f, 0.15f); }
-			// l'ingombro vero dello scafo (per abbordarlo e per le prove)
-			FBox B(ForceInit);
-			for (const TPair<FIntVector, UEyeBlockMesh::FCell>& It : BM->Cells) { B += FVector(It.Key) * BM->Res; }
-			if (B.IsValid) { C.Hull = B.ExpandBy(BM->Res); }
-			UE_LOG(LogTemp, Display, TEXT("EyeSkyWar: %s, %d cubetti, lungo %.0f m"), CapitalName(s), BM->NumCells(), C.Hull.GetSize().X / 100.f);
-			EyeCruiser::Build(this, C.Root, s, C.Parts);   // (Claude di Simo) prima i pezzi di Blender: i portoni li evitano
-			SolidCapital(C);   // (Claude di Manu) pieno, col dorso spianato per il ponte (Terra/EyeCruiserHull.cpp)
-		}
-		// (Claude di Simo) i pezzi fatti in Blender sopra lo scafo (dopo i cubetti: loro non diventano cubetti)
-		if (C.Parts.bModels) { C.Guns.Reset(); EyeCruiser::Guns(C.Parts, C.Guns); }
+		BuildCapital(C, s);
 	}
 	PlanetBounce();
 #if WITH_EDITOR
@@ -614,7 +621,9 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 	for (int32 i = 0; i < Capitals.Num(); ++i)
 	{
 		FEyeCapital& C = Capitals[i];
-		if (!C.Root) { continue; }
+		if (!C.Root || (i >= 3 && !C.bBase && !C.bSinking)) { continue; }
+		// (Claude di Manu) la casa base: scende davanti alla citta' e resta li' (Terra/EyeCruiserBase.cpp)
+		if (FVector BP; C.bBase) { FRotator BR; if (BasePose(i, BP, BR)) { MoveCapital(i, BP, BR); continue; } }
 		// derivano piano, si girano attorno
 		if (!C.bHeld && C.CallT <= 0.f) { C.Yaw += Dt * 0.6f * (C.Side == 1 ? -1.f : 1.f); }
 		const FVector Drift(FMath::Sin(Time * 0.01f + i) * 15000.f, FMath::Cos(Time * 0.013f + i) * 15000.f, FMath::Sin(Time * 0.05f + i) * 1500.f);
@@ -667,7 +676,7 @@ void AEyeSkyWar::UpdateCapitals(float Dt, const FVector& Center, const FVector& 
 			const float D = FVector::Dist(PlayerPos, C.bHeld ? C.HeldPos : Pos);
 			const float DAll = FMath::Min(D, NearestPlayer(C.bHeld ? C.HeldPos : Pos));   // (Claude di Simo) in rete: anche per chi e' entrato
 			// (Claude di Simo) in missione la sovrastruttura (Space/EyeTerraSpace) si toglie, se non c'e' nessuno sopra
-			if (C.CallT > 0.f && C.bDeck && !C.bSinking && !bNetCopy && !AnyoneAboard(i)) { if (AEyeSpacePirateShip* Old = CapitalInside(this, i)) { Old->Destroy(); } ClearDeck(i); }
+			if (C.CallT > 0.f && C.bDeck && !C.bSinking && !bNetCopy && !AnyoneAboard(i)) { DropDeck(i); }
 			const bool bMission = C.CallT > 0.f && !C.bSinking && !C.bDeck && !AnyoneAboard(i);   // (Claude di Simo) chiamato dal generale: va, atterra, non aspetta
 			if (bMission) { C.bHeld = false; }
 			else if (!C.bHeld && !C.bSinking && (((bPlayerFlying || D < 80000.f) && D < 200000.f) || DAll < 120000.f)) { C.bHeld = true; C.HeldPos = Pos; C.HeldRot = Rot; }   // (Claude di Manu) anche a piedi sopra
@@ -851,6 +860,12 @@ void AEyeSkyWar::RecordDeckHit(int32 Idx, int32 Cell, bool bPanelGone, bool bJee
 	if (C.DeckDamage.Num()<=Word) { C.DeckDamage.AddZeroed(Word+1-C.DeckDamage.Num()); }
 	C.DeckDamage[Word] |= uint64(1) << (Cell%64);
 	++C.DeckRevision;
+}
+
+void AEyeSkyWar::DropDeck(int32 i)
+{
+	if (AEyeSpacePirateShip* Old = CapitalInside(this, i)) { Old->Destroy(); }
+	ClearDeck(i);
 }
 
 void AEyeSkyWar::RecordCore(int32 Idx, float HP)
@@ -1132,11 +1147,10 @@ void AEyeSkyWar::UpdateLanders(float Dt, const FVector& PlayerPos)
 					const float Floor = W->GroundZ(At) + 2.f;
 					At.Z = FMath::Max(Floor, L.Pos.Z - 2300.f);
 					L.Jumpers.Add(FVector4(At.X, At.Y, Floor, FMath::Sqrt(2.f * FMath::Max(0.f, At.Z - Floor) / FMath::Max(100.f, (float)EyeTerra::GravityAt(At.X)))));
-					const EEyeEnemyKind K = L.Side == 1 ? ((L.Dropped % 3 == 2) ? EEyeEnemyKind::Seraph : EEyeEnemyKind::Celestial)
-						: ((L.Dropped == 0) ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit);
+					const EEyeEnemyKind K = (L.Dropped == 0) ? EEyeEnemyKind::Brute : EEyeEnemyKind::Bandit;
 					if (AEyeTerraEnemy* E = Dir->SpawnEnemy(K, At))
 					{
-						if (L.Side == 2) { E->MakeSoldier(2, false); }   // (Claude di Simo) gli Fnord
+						if (L.Side != 0) { E->MakeSoldier(L.Side, false); }   // (Claude di Simo) gli Fnord; (Claude di Manu) e i Fedeli: gli angeli giganti non sono piu' loro
 						E->SetHome(L.Ground, 3500.f);
 						if (FMath::FRand() < 0.6f) { E->Alert(PlayerPos); }
 					}
@@ -1188,7 +1202,7 @@ void AEyeSkyWar::SpawnFighterAt(FEyeFighter& F, const FVector& Center)
 	F.Dir = Dir;
 	// (Manu) se l'incrociatore della sua fazione e' in cielo, il caccia esce dal suo HANGAR
 	const int32 Ci = CapitalOf(F.Side);
-	if (Capitals.IsValidIndex(Ci) && Capitals[Ci].Root && !Capitals[Ci].bSinking && Capitals[Ci].Hangars.Num() > 0 && Capitals[Ci].Root->IsVisible())
+	if (Capitals.IsValidIndex(Ci) && Capitals[Ci].Root && !Capitals[Ci].bSinking && !Capitals[Ci].bBase && Capitals[Ci].Hangars.Num() > 0 && Capitals[Ci].Root->IsVisible())
 	{
 		const FEyeCapital& Cp = Capitals[Ci];
 		const FTransform T = Cp.Root->GetComponentTransform();
@@ -1603,6 +1617,7 @@ void AEyeSkyWar::Tick(float DeltaSeconds)
 	const FVector Want = Mid + FVector(FMath::Sin(Time * 0.03f) * 40000.f, FMath::Cos(Time * 0.023f) * 40000.f, 85000.f);
 	BattleCenter = BattleCenter.IsZero() ? Want : FMath::VInterpTo(BattleCenter, Want, Dt, 0.05f);
 	// (Claude di Simo) IN RETE: vicino alla battaglia di chi ospita, chi e' entrato vede la sua (stessi incrociatori, caccia, navi)
+	if (Player) { PrepareBases(Dt, PlayerPos); DriveBases(Dt); CrushBases(); }   // (Claude di Manu) gli incrociatori a terra, le case base
 	if (EyeNet::IsClient(this))
 	{
 		const AEyeNetState* NS = AEyeNetState::Get(this);
@@ -1823,14 +1838,14 @@ void AEyeSkyWar::ForceLander(const FVector& Ground, int32 Side)
 // (Claude di Simo) LE CORAZZATE ESPLORABILI: l'interno a blocchi e' in Space/EyeSpacePirates (modo corazzata)
 // ---------------------------------------------------------------------------
 
-int32 AEyeSkyWar::FindCapitalNear(const FVector& P, float MaxDist) const
+int32 AEyeSkyWar::FindCapitalNear(const FVector& P, float MaxDist, bool bDecks) const
 {
 	int32 Best = -1;
 	float BestD = MaxDist;
 	for (int32 i = 0; i < Capitals.Num(); ++i)
 	{
 		const FEyeCapital& C = Capitals[i];
-		if (!C.Root || C.bSinking) { continue; }
+		if (!C.Root || C.bSinking || (bDecks && C.bBase)) { continue; }
 		// la distanza dallo scafo (la scatola dei suoi cubetti, un po' stretta: le ali e le pinne non contano tutte; girata come la nave)
 		const FVector L = C.Root->GetComponentTransform().InverseTransformPosition(P);
 		const FVector Lo = C.Hull.Min * FVector(0.9f, 0.5f, 0.6f), Hi = C.Hull.Max * FVector(0.9f, 0.5f, 0.6f);
@@ -1889,7 +1904,7 @@ namespace
 
 void AEyeSkyWar::TakeCommand(int32 i, AEyeSurvivor* P)
 {
-	if (!P || !Capitals.IsValidIndex(i) || Capitals[i].bSinking || CapBusy(i) || Seating.IsValid()) { return; }
+	if (!P || !Capitals.IsValidIndex(i) || Capitals[i].bSinking || Capitals[i].bBase || CapBusy(i) || Seating.IsValid()) { return; }
 	FEyeCapital& C = Capitals[i];
 	if (!C.bHeld) { C.bHeld = true; C.HeldPos = C.Root->GetComponentLocation(); C.HeldRot = C.Root->GetComponentRotation(); }
 	// (Claude di Simo) la sovrastruttura (dritta, ferma) non segue lo scafo che gira: si toglie, torna quando lasci la guida
@@ -1910,6 +1925,8 @@ void AEyeSkyWar::LeaveCommand()
 {
 	AEyeSurvivor* P = Commander.Get();
 	const int32 Cap = CommandCap;
+	// (Claude di Manu) la casa base: chi la lascia la manda dov'era (Terra/EyeCruiserDrive.cpp)
+	if (Capitals.IsValidIndex(Cap) && Capitals[Cap].bBase && !Capitals[Cap].bSinking) { OrderBase(Cap, EyeGeneral::BaseBack, Capitals[Cap].BaseAt); EndDrive(Cap); return; }
 	CommandCap = -1;
 	if (EyeNet::IsClient(this) && Cap >= 0) { if (AEyeTerraController* PC = EyeNet::LocalController(this)) { PC->Server_CapCommand(Cap, false); } }   // (Claude di Simo)
 	Commander.Reset();
@@ -1929,7 +1946,7 @@ void AEyeSkyWar::UpdateCommand(float Dt, FEyeCapital& C, int32 i, FVector& Pos, 
 	GCmdAge += Dt;
 	if (!P || P->IsDead() || !PC) { Pos = C.HeldPos; Rot = C.HeldRot; LeaveCommand(); return; }
 	const bool bMenu = P->IsInMenu();
-	if (!bMenu && GCmdAge > 0.5f && PC->WasInputKeyJustPressed(EKeys::F)) { Pos = C.HeldPos; Rot = C.HeldRot; LeaveCommand(); return; }
+	if (!bMenu && GCmdAge > 0.5f && PC->WasInputKeyJustPressed(EKeys::F)) { Pos = C.HeldPos; Rot = C.HeldRot; if (C.bBase) { AskLand(i); } else { LeaveCommand(); return; } }
 	auto Key = [&](const FKey& K) { return !bMenu && PC->IsInputKeyDown(K); };
 	// la rotta: si gira piano (600 m di ferro), la velocita' sale e scende piano
 	// (Claude di Simo) A TERRA E' UN CARRO ARMATO IMMENSO: piu' lento, gira di piu', segue il suolo e schiaccia i palazzi
@@ -1954,6 +1971,7 @@ void AEyeSkyWar::UpdateCommand(float Dt, FEyeCapital& C, int32 i, FVector& Pos, 
 		if (bTank && Up <= 0.f) { C.HeldPos.Z = FMath::FInterpTo(C.HeldPos.Z, Rest, Dt, 3.f); C.HeldRot.Pitch = FMath::FInterpTo(C.HeldRot.Pitch, Slope, Dt, 2.f); C.HeldRot.Roll = 0.f; }
 		if (bTank) { CrushAhead(C, C.HeldPos, C.HeldRot, FVector::Dist2D(C.HeldPos, Old), CmdSpeed < 0.f); }
 	}
+	if (C.bBase) { LimitBase(Dt, C, Old); }   // (Claude di Manu) le porte, il soffitto, gli scudi, la contraerea
 	Pos = C.HeldPos;
 	Rot = C.HeldRot;
 	P->Teleport(Pos + Rot.RotateVector(FVector(C.DeckX, 0.f, C.DeckTop + 400.f)));   // (Claude di Manu) il ponte non c'e' mentre guidi: viaggi sul dorso
@@ -2002,7 +2020,7 @@ void AEyeSkyWar::UpdateCommand(float Dt, FEyeCapital& C, int32 i, FVector& Pos, 
 			FX->Fireball(At, 1500.f);
 		}
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("naval_gun"), 0.9f, 0.6f); }
-		if (bGround && !bShip) { if (AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this)) { VW->Detonate(At, 900.f, 400.f, P); } }
+		if (bGround && !bShip) { FVector Skin; if (EyeCityShield::Shot(this, From, At, C.Side, Skin)) { At = Skin; } if (AEyeVoxelWorld* VW = AEyeVoxelWorld::Get(this)) { VW->Detonate(At, 900.f, 400.f, P); } }
 	}
 }
 
@@ -2041,7 +2059,7 @@ bool AEyeSkyWar::CallCruiser(int32 Faction, const FVector& Over)
 {
 	// (Manu) l'incrociatore della fazione viene sopra la citta': 400-500 m sopra i tetti, ci resta due minuti
 	const int32 i = CapitalOf(Faction);
-	if (!Capitals.IsValidIndex(i) || !Capitals[i].Root || Capitals[i].bSinking) { return false; }
+	if (!Capitals.IsValidIndex(i) || !Capitals[i].Root || Capitals[i].bSinking || Capitals[i].bBase) { return false; }   // (Claude di Manu) a terra fa da casa base
 	FEyeCapital& C = Capitals[i];
 	float G = Over.Z;
 	if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this)) { G = FMath::Max(G, TerrainZ(W, Over)); }
@@ -2071,14 +2089,14 @@ const TCHAR* AEyeSkyWar::CapitalName(int32 Side)
 
 int32 AEyeSkyWar::EnemyCapital(int32 i) const
 {
-	if (!Capitals.IsValidIndex(i) || !Capitals[i].Root) { return -1; }
+	if (!Capitals.IsValidIndex(i) || !Capitals[i].Root || Capitals[i].bBase) { return -1; }
 	const FVector P = Capitals[i].Root->GetComponentLocation();
 	int32 Best = -1;
 	float BestD = 1e20f;
 	for (int32 j = 0; j < Capitals.Num(); ++j)
 	{
 		const FEyeCapital& O = Capitals[j];
-		if (j == i || !O.Root || O.bSinking || O.Side == Capitals[i].Side) { continue; }
+		if (j == i || !O.Root || O.bSinking || O.bBase || j >= 3 || O.Side == Capitals[i].Side) { continue; }   // (Claude di Manu) le flotte non buttano giu' da sole le case base: ci devono pensare gli uomini
 		const float D = FVector::DistSquared(O.Root->GetComponentLocation(), P);
 		if (D < BestD) { BestD = D; Best = j; }
 	}
@@ -2445,6 +2463,9 @@ void AEyeSkyWar::ClientSync(float Dt, const FVector& PlayerPos)
 		ShowCapsule(C, X.bDropping && !X.Capsule.IsZero(), X.Capsule);
 		EyeCruiser::ApplyMask(C.Parts, (uint32)X.Parts, C.Root);   // (Claude di Simo) i pezzi saltati da chi ospita
 		if (C.Parts.Parts.Num()) { C.Guns.Reset(); EyeCruiser::Guns(C.Parts, C.Guns); }
+		// (Claude di Manu) la casa base sta dove dice la guerra, uguale per tutti
+		if (FVector BP; C.bBase && !(X.Flags & 1)) { FRotator BR; if (BasePose(i, BP, BR)) { MoveCapital(i, BP, BR); PrevCap[i] = X.Flags; continue; } }
+		if (i >= 3 && !(X.Flags & 1)) { PrevCap[i] = X.Flags; continue; }
 		if (CommandCap == i && !C.bSinking && !(X.Flags & 1))
 		{
 			// lo guido io: lo muovo qui e lo mando a chi ospita
@@ -2457,7 +2478,7 @@ void AEyeSkyWar::ClientSync(float Dt, const FVector& PlayerPos)
 			PrevCap[i] = X.Flags;
 			continue;
 		}
-		if (CommandCap == i && (X.Flags & 1)) { LeaveCommand(); }
+		if (CommandCap == i && (X.Flags & 1)) { C.bBase = false; LeaveCommand(); }
 		const bool bSink = (X.Flags & 1) != 0;
 		if (bSink && !(PrevCap[i] & 1))
 		{
@@ -2843,6 +2864,7 @@ void AEyeSkyWar::UpdateTurrets(float Dt, int32 i)
 		if (It->IsDead() || It->GetFaction() == C.Side) { continue; }
 		AEyeWingShip* Wing = AEyeWingShip::PilotedBy(*It);
 		const FVector At = Wing ? Wing->GetPos() : It->GetActorLocation() + FVector(0.f, 0.f, 95.f);
+		if (C.bBase && !Wing && FVector::Dist2D(At, C.BaseAt) > 16000.f) { continue; }   // (Claude di Manu) da casa base difende il campo: non spara fin dentro la citta'
 		if (FVector::DistSquared(At, Frame.GetLocation()) > FMath::Square(130000.)) { continue; }
 		if (Deck && Deck->ContainsFeet(It->GetActorLocation())) { continue; }   // gia' a bordo: ci pensa la guarnigione
 		Near.Add({ *It, Wing, At });

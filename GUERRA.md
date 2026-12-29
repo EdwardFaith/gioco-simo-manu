@@ -34,6 +34,11 @@ I numeri segnati con (*) li ho messi io come punto di partenza: si cambiano prov
 - Vale su qualunque pianeta, anche sconosciuto. Il primo costa 60 punti comando (*) (gratis al fronte: se nessuno sceglie scende da solo).
 - Al massimo DUE per fazione su ogni pianeta. Il secondo costa 200 punti e 100 risorse (*): bisogna averli messi da parte.
 - Si puo' abbattere: chi lo perde resta senza casa base finche' non ne arriva un altro.
+- **Si guida** (idea di Simo): dal campo, dietro ai mezzi verso la prua, F e si alza. Costa 20 punti comando (*). Prima si chiudono le porte.
+  Finche' vola non e' una casa base: li' non si rinasce e non escono uomini; le trincee prese restano. Vola basso o cammina come un carro immenso.
+  F in volo: si posa li' davanti, con le regole di sempre (lontano dalla citta' e dalla contraerea, in piano, all'asciutto). Dalla stessa parte della citta' il
+  corridoio resta, da un'altra parte si ricomincia. Se li' non si puo', un altro F la riporta dov'era; lo stesso se chi guida muore o esce dal gioco.
+  Gli scudi delle citta' la fermano e la contraerea la colpisce. I danni se li porta dietro.
 
 ## 2c. Dove si rinasce
 

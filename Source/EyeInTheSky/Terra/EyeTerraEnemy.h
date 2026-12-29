@@ -182,6 +182,8 @@ public:
 	bool IsHoldingPost() const { return bPost && bHoldPost; }
 	/** Diventa un UOMO TESCHIO: teschio al posto della faccia, costole sul petto, ostile a tutti. */
 	void MakeSkull();
+	/** (Claude di Manu) un angelo antico, il guardiano di una rovina: di nessuno, piu' grande e tre volte piu' duro (Terra/EyeAncients.cpp). */
+	void MakeAncient(uint64 Id);
 	bool IsSkull() const { return Team == EyeTeam::Skulls; }
 	void SetArmed(bool bInArmed) { bArmed = bInArmed; }
 	bool IsArmed() const { return bArmed; }

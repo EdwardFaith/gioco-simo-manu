@@ -1,5 +1,6 @@
 // EYE IN THE SKY - (Claude di Simo) la Conquista multigiocatore: le regole sono in Terra/EyeFrontline.h.
 #include "Terra/EyeFrontline.h"
+#include "Terra/EyeAncients.h"
 #include "Net/EyeStyle.h"
 #include "Terra/EyeBeast.h"
 #include "Terra/EyeConquest.h"
@@ -58,6 +59,7 @@ namespace
 		int32 Round = -1, Stage = -1, Pick = -2, Faction = -1;
 		float HurtT = 0.f, WarnT = 0.f, GiftT = 0.f, MenT = 0.f, SecT = 0.f, SaveT = 60.f;
 		TArray<uint8> Owners;
+		int32 OwnersCity = -1;   // (Claude di Manu) di quale citta' sono (sugli altri pianeti ce n'e' un'altra)
 		float NextEvent = -1.f, FellAt = 0.f;
 		int32 Kinds = 0, EventSeen = -1, EventEnds = -1, RankSeen = -1;
 		bool bRain = false;
@@ -79,7 +81,8 @@ namespace
 
 	FString FrontPath() { return FPaths::ProjectSavedDir() / TEXT("EyeFronte.sav"); }
 
-	void BuildGraph(const FLayout& L, int32 City, const FGenerator& Gen, EyeFrontline::FGraph& G)
+	/** (Claude di Manu) Bs: gli incrociatori atterrati li', in ordine (primo, secondo); bFront falso: un pianeta fuori dal fronte, ha un campo solo chi e' atterrato. */
+	void BuildGraph(const FLayout& L, int32 City, const FGenerator& Gen, const TArray<const FEyeNetBase*>& Bs, bool bFront, EyeFrontline::FGraph& G)
 	{
 		G = EyeFrontline::FGraph();
 		const FCityInfo& CI = L.Cities[City];
@@ -137,10 +140,37 @@ namespace
 			for (int32 F = 0; F < 3; ++F) { Cost += Rough(a + F * 120.f); }
 			if (Cost < BestCost) { BestCost = Cost; BestA = a; for (int32 F = 0; F < 3; ++F) { G.Home[F] = H[F]; } }
 		}
+		// (Claude di Manu) L'INCROCIATORE A TERRA E' LA CASA BASE: il campo sta davanti alla sua prua, e il corridoio va da li' alla citta'
+		auto Toward = [&](const FVector& P) { return (float)FMath::RadiansToDegrees(FMath::Atan2(P.Y - C.Y, P.X - C.X)); };
+		float Deg[3];
+		const FEyeNetBase* First[3] = { nullptr, nullptr, nullptr };
+		const FEyeNetBase* Second[3] = { nullptr, nullptr, nullptr };
+		for (int32 F = 0; F < 3; ++F) { Deg[F] = BestA + F * 120.f; }
+		for (const FEyeNetBase* B : Bs) { if (B->Side < 3) { if (!First[B->Side]) { First[B->Side] = B; Deg[B->Side] = Toward(B->At); } else if (!Second[B->Side]) { Second[B->Side] = B; } } }
+		for (int32 F = 0; F < 3 && bFront; ++F)
+		{
+			// chi non e' ancora sceso ha il suo posto di partenza, a meno che qualcuno non gli sia atterrato accanto
+			if (First[F]) { continue; }
+			auto Room = [&](float A) { float R = 180.f; for (int32 o = 0; o < 3; ++o) { if (o != F && (First[o] || o < F)) { R = FMath::Min(R, FMath::Abs(FMath::FindDeltaAngleDegrees(A, Deg[o]))); } } return R; };
+			if (Room(Deg[F]) >= 50.f) { continue; }
+			float Top = -1e9f, Pick = Deg[F];
+			for (int32 a = 0; a < 360; a += 15) { const float V = FMath::Min(Room((float)a), 100.f) * 2.f - Rough((float)a); if (V > Top) { Top = V; Pick = (float)a; } }
+			Deg[F] = Pick;
+		}
+		if (Bs.Num() > 0)
+		{
+			TArray<int32> Free = Ring;
+			auto Near = [&](float A) { int32 B = -1; float Bd = 1e9f; for (int32 k = 0; k < Free.Num(); ++k) { const float D = FMath::Abs(FMath::FindDeltaAngleDegrees(A, Angle(Free[k]))); if (D < Bd) { Bd = D; B = k; } } if (B < 0) { return -1; } const int32 R = Free[B]; Free.RemoveAt(B); return R; };
+			for (int32 F = 0; F < 3; ++F) { G.Home[F] = First[F] ? Near(Deg[F]) : -1; }
+			for (int32 F = 0; F < 3 && bFront; ++F) { if (!First[F]) { G.Home[F] = Near(Deg[F]); } }
+			for (int32 F = 0; F < 3; ++F) { if (Second[F]) { G.Has2[F] = true; G.Camp2[F] = Second[F]->At; G.Home2[F] = Near(Toward(Second[F]->At)); } }
+		}
 		for (int32 F = 0; F < 3; ++F)
 		{
-			G.Camp[F] = Spot(BestA + F * 120.f, 0);
-			for (int32 k = 0; k < EyeFrontline::NumLines; ++k) { G.Line[F][k] = Spot(BestA + F * 120.f, k + 1); }
+			G.Has[F] = bFront || First[F];
+			if (!G.Has[F]) { G.Home[F] = -1; continue; }
+			G.Camp[F] = First[F] ? FVector(First[F]->At) : Spot(Deg[F], 0);
+			for (int32 k = 0; k < EyeFrontline::NumLines; ++k) { G.Line[F][k] = Spot(Deg[F], k + 1); }
 			G.CampYaw[F] = (C - G.Camp[F]).Rotation().Yaw;
 		}
 		static const EyeFrontline::EGift Gs[] = { EyeFrontline::EGift::Tanks, EyeFrontline::EGift::Gunship, EyeFrontline::EGift::Radar, EyeFrontline::EGift::Hospital, EyeFrontline::EGift::Goods };
@@ -152,8 +182,8 @@ namespace
 		for (int32 i : Forts) { G.Gifts[i] = Gs[Next++ % 5]; }
 	}
 
-	/** Il fronte che viene dopo questo pianeta: la citta' con piu' punti di ogni pianeta di battaglia, in un ordine mescolato. */
-	int32 NextCity(const FLayout& L, int32 After)
+	/** La citta' con piu' punti di ogni pianeta di battaglia, in un ordine mescolato. */
+	TArray<int32> FrontCities(const FLayout& L)
 	{
 		TArray<int32> Best;
 		for (int32 Pl = 0; Pl < L.PlanetCities.Num(); ++Pl)
@@ -167,11 +197,8 @@ namespace
 			}
 			if (B >= 0) { Best.Add(B); }
 		}
-		if (Best.Num() == 0) { return -1; }
 		Best.Sort([&L](int32 A, int32 B) { return L.Cities[A].City.Seed < L.Cities[B].City.Seed; });
-		for (int32 k = 0; k < Best.Num(); ++k) { if (Best[k] == After) { return Best[(k + 1) % Best.Num()]; } }
-		static const int32 Fixed = (int32)Arg(TEXT("EyeFronteN="), 0.f);
-		return Best[FMath::Clamp(Fixed, 0, Best.Num() - 1)];
+		return Best;
 	}
 
 	void AddHonor(int32 N)
@@ -234,7 +261,27 @@ const FEyeNetFrontline* EyeFrontline::State(const UObject* Ctx)
 	return S && S->Frontline.City >= 0 ? &S->Frontline : nullptr;
 }
 
-bool EyeFrontline::Fights(const UObject* Ctx, int32 City) { const FEyeNetFrontline* S = State(Ctx); return !S || S->City == City; }
+int32 EyeFrontline::NextFront(const UObject* Ctx, int32 After, int32 Round)
+{
+	const FLayout* L = EyeConquest::Get(Ctx);
+	if (!L) { return -1; }
+	const TArray<int32> All = FrontCities(*L);
+	if (All.Num() == 0) { return -1; }
+	const int32 At = All.Find(After);
+	if (At == INDEX_NONE) { static const int32 Fixed = (int32)Arg(TEXT("EyeFronteN="), 0.f); return All[FMath::Clamp(Fixed, 0, All.Num() - 1)]; }
+	// (Claude di Manu) prima si conquistano i pianeti dei predoni; ogni tre fronti si va a togliere un pianeta a chi sta vincendo
+	int32 Held[3] = { 0, 0, 0 }, Free = 0;
+	for (int32 c : All) { const int32 G = CityGovernor(Ctx, c); if (G < 3) { ++Held[G]; } else if (c != After) { ++Free; } }
+	int32 Lead = 0;
+	for (int32 s = 1; s < 3; ++s) { if (Held[s] > Held[Lead]) { Lead = s; } }
+	const bool bHit = Free == 0 || ((Round + 1) % 3 == 0 && Held[Lead] >= 2);
+	for (int32 k = 1; k < All.Num(); ++k)
+	{
+		const int32 c = All[(At + k) % All.Num()], G = CityGovernor(Ctx, c);
+		if (bHit ? G == Lead : G == Neutral) { return c; }
+	}
+	return All[(At + 1) % All.Num()];
+}
 
 bool EyeFrontline::On(const UObject* Ctx) { return State(Ctx) != nullptr; }
 
@@ -244,26 +291,49 @@ const EyeFrontline::FGraph* EyeFrontline::Graph(const UObject* Ctx)
 	const FLayout* L = EyeConquest::Get(Ctx);
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx);
 	if (!S || !L || !W || !L->Cities.IsValidIndex(S->City)) { return nullptr; }
-	static FGraph G;
+	return GraphOf(Ctx, S->City);
+}
+
+const EyeFrontline::FGraph* EyeFrontline::GraphOf(const UObject* Ctx, int32 City)
+{
+	const AEyeNetState* N = AEyeNetState::Get(Ctx);
+	const FLayout* L = EyeConquest::Get(Ctx);
+	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx);
+	if (!N || N->Frontline.City < 0 || !L || !W || !L->Cities.IsValidIndex(City)) { return nullptr; }
+	const bool bFront = N->Frontline.City == City;
+	uint32 Key = HashCombine(GetTypeHash(City), bFront ? 7u : 3u);
+	TArray<const FEyeNetBase*> Bs;
+	for (const FEyeNetBase& B : N->Conquest.Bases) { if (B.City == City) { Bs.Add(&B); } }
+	if (!bFront && Bs.Num() == 0) { return nullptr; }
+	Bs.Sort([](const FEyeNetBase& A, const FEyeNetBase& B) { return A.Slot < B.Slot; });
+	for (const FEyeNetBase* B : Bs) { Key = HashCombine(Key, HashCombine(B->Side * 2u + B->Slot, GetTypeHash(FIntVector(FMath::RoundToInt(B->At.X), FMath::RoundToInt(B->At.Y), 0)))); }
+	struct FKept { uint32 Key = 0; FGraph G; };
+	static TMap<int32, TUniquePtr<FKept>> All;
 	static const FLayout* Of = nullptr;
-	if (G.City != S->City || Of != L) { BuildGraph(*L, S->City, W->GetGen(), G); Of = L; }
-	return &G;
+	if (Of != L) { All.Reset(); Of = L; }
+	TUniquePtr<FKept>& K = All.FindOrAdd(City);
+	if (!K) { K = MakeUnique<FKept>(); }
+	if (K->Key != Key || K->G.City != City) { BuildGraph(*L, City, W->GetGen(), Bs, bFront, K->G); K->Key = Key; }
+	return &K->G;
 }
 
 bool EyeFrontline::IsFrontPoint(const UObject* Ctx, int32 Point)
 {
-	const FGraph* G = Graph(Ctx);
-	return G && Point >= G->First && Point < G->First + G->Num;
+	const FLayout* L = EyeConquest::Get(Ctx);
+	return L && L->Points.IsValidIndex(Point) && GraphOf(Ctx, L->Points[Point].City) != nullptr;
 }
 
 bool EyeFrontline::Linked(const UObject* Ctx, int32 Point, int32 Side)
 {
-	const FGraph* G = Graph(Ctx);
-	if (!G || Side < 0 || Side > 2 || !IsFrontPoint(Ctx, Point)) { return false; }
+	const FLayout* L = EyeConquest::Get(Ctx);
+	const FGraph* G = L && L->Points.IsValidIndex(Point) ? GraphOf(Ctx, L->Points[Point].City) : nullptr;
+	if (!G || Side < 0 || Side > 2) { return false; }
 	const int32 To = Point - G->First;
 	uint32 Seen = 0;
 	TArray<int32, TInlineAllocator<16>> Open;
 	if (G->Home[Side] >= 0) { Open.Add(G->Home[Side]); }
+	if (G->Has2[Side] && G->Home2[Side] >= 0) { Open.Add(G->Home2[Side]); }   // (Claude di Manu) il secondo incrociatore apre un'altra strada
+	if (CityGovernor(Ctx, G->City) == Side) { Open.Add(0); }   // chi tiene la citta' parte anche dal palazzo
 	while (Open.Num() > 0)
 	{
 		const int32 At = Open.Pop();
@@ -279,9 +349,16 @@ bool EyeFrontline::Linked(const UObject* Ctx, int32 Point, int32 Side)
 bool EyeFrontline::CanTake(const UObject* Ctx, int32 Point, int32 Side)
 {
 	const FEyeNetFrontline* S = State(Ctx);
-	const FGraph* Fg = Graph(Ctx);
-	const bool bAll = Fg && Point == Fg->First && Finale(Ctx);   // nel gran finale il palazzo e' aperto a tutti
-	return S && S->Stage != Pause && (bAll || Linked(Ctx, Point, Side)) && PointOwner(Ctx, Point) != Side;
+	const FLayout* L = EyeConquest::Get(Ctx);
+	const FGraph* Fg = L && L->Points.IsValidIndex(Point) ? GraphOf(Ctx, L->Points[Point].City) : nullptr;
+	if (!S || !Fg || (S->Stage == Pause && Fg->City == S->City) || PointOwner(Ctx, Point) == Side) { return false; }
+	if (Point == Fg->First)
+	{
+		if (Fg->City == S->City && Finale(Ctx)) { return true; }   // nel gran finale il palazzo e' aperto a tutti
+		int32 Have = 0, Need = 0;
+		if (PalaceGate(Ctx, Side, Have, Need, Fg->City) != GateOpen) { return false; }   // (Claude di Manu) prima il nucleo, poi un terzo delle caserme
+	}
+	return Linked(Ctx, Point, Side);
 }
 
 int32 EyeFrontline::Worth(const UObject* Ctx, int32 Side)
@@ -336,9 +413,11 @@ void EyeFrontline::GoToWar(AEyeSurvivor* P)
 
 bool EyeFrontline::InOwnCamp(const AEyeSurvivor* P)
 {
-	const FGraph* G = P ? Graph(P) : nullptr;
+	const FGraph* G = P ? GraphOf(P, Here(P)) : nullptr;
 	const int32 F = P ? (int32)P->GetFaction() : 3;
-	return G && F < 3 && FVector::Dist2D(P->GetActorLocation(), G->Camp[F]) < CampRadius;
+	if (!G || F > 2) { return false; }
+	const FVector At = P->GetActorLocation();
+	return (G->Has[F] && FVector::Dist2D(At, G->Camp[F]) < CampRadius) || (G->Has2[F] && FVector::Dist2D(At, G->Camp2[F]) < CampRadius);
 }
 
 int32 EyeFrontline::Honor()
@@ -374,17 +453,36 @@ const TCHAR* EyeFrontline::RankName(int32 R)
 void EyeFrontline::SpawnChoices(const AEyeSurvivor* P, TArray<int32>& Out)
 {
 	Out.Reset();
-	const FGraph* G = Graph(P);
+	const int32 City = Here(P);
+	const FGraph* G = GraphOf(P, City);
 	if (!G) { return; }
-	Out.Add(-1);   // il campo base, sempre
+	Out.Add(-1);   // la casa base della citta' dove si combatte, sempre
 	const int32 F = P->GetFaction();
-	for (int32 k = 0; k < Lines(P, F); ++k) { Out.Add(LineBase - k); }   // (Claude di Manu) le trincee prese
+	// (Claude di Manu, regola di Manu) COME IN BATTLEFIELD: gli altri incrociatori a terra (anche sugli altri pianeti), le trincee, le caserme, i veicoli
+	if (const AEyeNetState* N = AEyeNetState::Get(P))
+	{
+		const FEyeNetBase* Main = BaseIn(P, City, F);
+		for (const FEyeNetBase& B : N->Conquest.Bases) { if (B.Side == F && B.State == 1 && &B != Main) { Out.Add(BaseCode - (B.City * 2 + B.Slot)); } }
+	}
+	for (int32 k = 0; k < Lines(P, F, City); ++k) { Out.Add(LineBase - k); }   // (Claude di Manu) le trincee prese
 	for (int32 i = 0; i < G->Num; ++i)
 	{
 		const int32 p = G->First + i;
 		if (PointOwner(P, p) != F || !Linked(P, p, F) || BarracksHP(P, p) <= 0) { continue; }
 		if (const FEyeNetFront* Fr = Front(P, p); Fr && Fr->Capper >= 0 && Fr->Progress > 0) { continue; }   // la stanno prendendo
 		Out.Add(p);
+	}
+	// i mezzi della fazione vicini alla battaglia: i quattro piu' vicini a dove sei caduto, mai sotto uno scudo nemico
+	{
+		TArray<TPair<float, int32>> Cars;
+		const FLayout* L = EyeConquest::Get(P);
+		for (TActorIterator<AEyeVehicle> It(P->GetWorld()); It; ++It)
+		{
+			if (!CarOf(P, CarCode - (int32)It->GetUniqueID()) || FVector::Dist2D(It->GetActorLocation(), L->Cities[City].Center()) > L->Cities[City].BattleRadius() + 60000.f) { continue; }
+			Cars.Add({ (float)FVector::Dist2D(It->GetActorLocation(), P->GetActorLocation()), CarCode - (int32)It->GetUniqueID() });
+		}
+		Cars.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
+		for (int32 k = 0; k < Cars.Num() && k < 4; ++k) { Out.Add(Cars[k].Value); }
 	}
 	// accanto a un compagno di squadra
 	TArray<AEyeSurvivor*> Mates;
@@ -398,15 +496,16 @@ int32 EyeFrontline::SpawnPick(const AEyeSurvivor* P)
 	SpawnChoices(P, All);
 	const int32 Pick = Data(P).Pick;
 	if (All.Contains(Pick)) { return Pick; }
-	// da soli: il posto amico piu' vicino a dove sei caduto
-	const FGraph* G = Graph(P);
-	const FLayout* L = EyeConquest::Get(P);
+	// da soli (regola di Manu): senza una caserma si torna alla CASA BASE piu' vicina; con le caserme, il posto amico piu' vicino a dove sei caduto
+	const bool bBarracks = All.ContainsByPredicate([](int32 p) { return p >= 0; });
 	int32 Best = -1;
 	float Bd = 1e30f;
 	for (int32 p : All)
 	{
-		const AEyeSurvivor* M = p <= EyeSquad::MateBase ? EyeSquad::ById(P, EyeSquad::MateBase - p) : nullptr;
-		const FVector At = M ? M->GetActorLocation() : p <= LineBase ? G->Line[FMath::Clamp((int32)P->GetFaction(), 0, 2)][FMath::Clamp(LineBase - p, 0, NumLines - 1)] : p < 0 ? G->Camp[FMath::Clamp((int32)P->GetFaction(), 0, 2)] : L->Points[p].BarracksFeet();
+		const bool bBase = p == -1 || (p <= BaseCode && p > CarCode);
+		if (!bBase && (!bBarracks || p <= EyeSquad::MateBase)) { continue; }   // accanto a un compagno o a un mezzo solo se lo scegli tu
+		FVector At;
+		if (!PickAt(P, p, At)) { continue; }
 		const float D = FVector::DistSquared2D(At, P->GetActorLocation());
 		if (D < Bd) { Bd = D; Best = p; }
 	}
@@ -422,9 +521,28 @@ void EyeFrontline::MovePick(const AEyeSurvivor* P, int32 Step)
 	Data(P).Pick = All[(At + Step + All.Num()) % All.Num()];
 }
 
+void EyeFrontline::SetPick(const AEyeSurvivor* P, int32 Pick) { Data(P).Pick = Pick; }
+
 FString EyeFrontline::SpawnName(const UObject* Ctx, int32 Pick)
 {
 	const FLayout* L = EyeConquest::Get(Ctx);
+	const AEyeSurvivor* Me = EyeNet::LocalSurvivor(Ctx);
+	if (Me && (Pick == -1 || (Pick <= BaseCode && Pick > CarCode)))
+	{
+		// (Claude di Manu) la casa base e' un incrociatore; finche' non e' sceso si parte dalla zona di sbarco
+		int32 City = -1;
+		FVector At;
+		float Yaw = 0.f;
+		bool bUp = false;
+		if (!CampOf(Me, Pick, City, At, Yaw, bUp)) { return TEXT("CAMPO BASE"); }
+		if (!bUp) { return TEXT("ZONA DI SBARCO"); }
+		return City == Here(Me) ? FString(Pick == -1 ? TEXT("CASA BASE: INCROCIATORE") : TEXT("SECONDO INCROCIATORE")) : FString::Printf(TEXT("INCROCIATORE SU %s"), *Planet(L->Cities[City].Planet).Name);
+	}
+	if (Pick <= CarCode)
+	{
+		const AEyeVehicle* V = Me ? CarOf(Me, Pick) : nullptr;
+		return V ? FString::Printf(TEXT("VICINO: %s"), *FString(V->GetKindName()).ToUpper()) : FString(TEXT("VICINO A UN MEZZO"));
+	}
 	if (Pick <= EyeSquad::MateBase) { const AEyeSurvivor* M = EyeSquad::ById(Ctx, EyeSquad::MateBase - Pick); return FString::Printf(TEXT("ACCANTO A %s"), M ? *EyeNet::NameOf(M) : TEXT("UN COMPAGNO")); }
 	if (Pick <= LineBase) { return FString::Printf(TEXT("TRINCEA %d"), LineBase - Pick + 1); }
 	return Pick < 0 || !L || !L->Points.IsValidIndex(Pick) ? FString(TEXT("CAMPO BASE")) : FString::Printf(TEXT("%c  %s"), L->Points[Pick].Letter, *L->Points[Pick].Name);
@@ -432,13 +550,50 @@ FString EyeFrontline::SpawnName(const UObject* Ctx, int32 Pick)
 
 bool EyeFrontline::SpawnSpot(AEyeSurvivor* P, FVector& Feet, float& OutYaw, FString& Name)
 {
-	const FGraph* G = P ? Graph(P) : nullptr;
+	const FGraph* G = P ? GraphOf(P, Here(P)) : nullptr;
 	const FLayout* L = P ? EyeConquest::Get(P) : nullptr;
 	const int32 F = P ? (int32)P->GetFaction() : 3;
 	if (!G || !L || F > 2 || AtHome(P)) { return false; }   // (Claude di Manu) chi non e' ancora andato in guerra si risveglia nella capitale
 	const int32 Pick = SpawnPick(P);
 	const int32 Slot = FMath::Abs(EyeNet::LocalPlayerId(P));
 	Name = SpawnName(P, Pick);
+	if (Pick <= CarCode)
+	{
+		// (Claude di Manu) accanto al mezzo, dalla parte dove c'e' posto: dietro, poi ai fianchi
+		const AEyeVehicle* V = CarOf(P, Pick);
+		if (!V) { return false; }
+		const FVector C = V->GetActorLocation();
+		const float Vy = V->GetActorRotation().Yaw;
+		OutYaw = Vy;
+		Feet = C + FRotator(0.f, Vy + 180.f, 0.f).Vector() * 800.f + FVector(0.f, 0.f, 4.f);
+		if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(P); W && W->IsGeneratedAt(C))
+		{
+			for (float A : { 180.f, 150.f, 210.f, 90.f, 270.f, 120.f, 240.f, 0.f })
+			{
+				FVector T = C + FRotator(0.f, Vy + A, 0.f).Vector() * (650.f + 60.f * (Slot % 4));
+				const float Z = W->GroundNear(T, 250.f);
+				if (FMath::Abs(Z - C.Z) > 400.f) { continue; }
+				T.Z = Z + 4.f;
+				if (!W->BoxBlocked(T, FVector(35.f, 35.f, 180.f))) { Feet = T; break; }
+			}
+		}
+		return true;
+	}
+	if (Pick == -1 || (Pick <= BaseCode && Pick > CarCode))
+	{
+		// file ordinate davanti alla prua, verso la citta': nessuno nasce dentro un altro o contro una torretta
+		int32 City = -1;
+		FVector Camp;
+		bool bUp = false;
+		float Cy = 0.f;
+		if (!CampOf(P, Pick, City, Camp, Cy, bUp)) { return false; }
+		OutYaw = FMath::RoundToFloat(Cy / 90.f) * 90.f;
+		static const float Side3[3] = { 0.f, -150.f, 150.f };
+		Feet = Camp + FRotator(0.f, OutYaw, 0.f).RotateVector(FVector(-450.f + 150.f * (Slot / 3 % 7), Side3[Slot % 3], 0.f));
+		if (FVector::Dist2D(Feet, P->GetActorLocation()) > 400000.f || PlanetAtWorld(Feet.X) != PlanetAtWorld(P->GetActorLocation().X)) { FLocal& D = Data(P); D.DropAt = Feet; D.DropT = 10.f; }   // un altro pianeta: si arriva dal cielo
+		if (const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(P); W && W->IsGeneratedAt(Feet)) { Feet.Z = FMath::Max((double)W->GroundNear(Feet, 400.f), Feet.Z - 900.0) + 4.0; }
+		return true;
+	}
 	if (const AEyeSurvivor* M = Pick <= EyeSquad::MateBase ? EyeSquad::ById(P, EyeSquad::MateBase - Pick) : nullptr)
 	{
 		// dove sta lui, un passo indietro se c'e' posto
@@ -466,13 +621,6 @@ bool EyeFrontline::SpawnSpot(AEyeSurvivor* P, FVector& Feet, float& OutYaw, FStr
 		Feet = Ln + Back * (450.f + 150.f * (Slot / 5 % 4)) + FVector(-Back.Y, Back.X, 0.f) * ((Slot % 5 - 2) * 150.f);
 		OutYaw = (-Back).Rotation().Yaw;
 	}
-	else if (Pick < 0)
-	{
-		// file ordinate lungo la strada che va in citta': nessuno nasce dentro un altro o contro una torretta
-		OutYaw = FMath::RoundToFloat(G->CampYaw[F] / 90.f) * 90.f;
-		static const float Side3[3] = { 0.f, -150.f, 150.f };
-		Feet = G->Camp[F] + FRotator(0.f, OutYaw, 0.f).RotateVector(FVector(-450.f + 150.f * (Slot / 3 % 7), Side3[Slot % 3], 0.f));
-	}
 	else
 	{
 		const FPoint& Pt = L->Points[Pick];
@@ -492,13 +640,13 @@ float EyeFrontline::RespawnTime(const AEyeSurvivor* P)
 int32 EyeFrontline::Suggest(const AEyeSurvivor* P, bool& bDefend)
 {
 	bDefend = false;
-	const FGraph* G = Graph(P);
+	const FGraph* G = GraphOf(P, Here(P));   // (Claude di Manu) anche sugli altri pianeti, dove c'e' un incrociatore
 	const FLayout* L = EyeConquest::Get(P);
 	if (!G || !L) { return -1; }
 	if (const int32 O = EyeSquad::OrderPoint(P, bDefend); O >= 0) { return O; }   // l'ordine del capo della squadra
 	bDefend = false;
 	const int32 F = P->GetFaction();
-	if (Finale(P)) { bDefend = PointOwner(P, G->First) == F; return G->First; }   // tutti al palazzo
+	if (Finale(P) && G->City == State(P)->City) { bDefend = PointOwner(P, G->First) == F; return G->First; }   // tutti al palazzo
 	int32 Best = -1;
 	float Bd = 1e30f;
 	for (int32 i = 0; i < G->Num; ++i)
@@ -524,6 +672,9 @@ void AEyeWar::BeginFront(FEyeNetConquest& S, int32 City)
 	AEyeNetState* N = AEyeNetState::Get(this);
 	if (!L || !N || !L->Cities.IsValidIndex(City)) { return; }
 	FEyeNetFrontline& F = N->Frontline;
+	// (Claude di Manu) gli incrociatori del fronte finito ripartono; quelli che erano gia' su questo pianeta restano, col loro corridoio
+	const int32 OldCity = F.City;
+	S.Bases.RemoveAll([OldCity, City](const FEyeNetBase& B) { return B.City == OldCity && OldCity != City; });
 	F.City = (int16)City;
 	F.Stage = EyeFrontline::War;
 	F.Left = WarLength();
@@ -532,6 +683,8 @@ void AEyeWar::BeginFront(FEyeNetConquest& S, int32 City)
 	F.Event = EyeFrontline::NoEvent;
 	F.Line0 = F.Line1 = F.Line2 = 0;
 	F.LineP0 = F.LineP1 = F.LineP2 = 0;
+	bool bThere = false;
+	for (const FEyeNetBase& B : S.Bases) { if (B.City == City && B.Lines > 0) { (B.Side == 0 ? F.Line0 : (B.Side == 1 ? F.Line1 : F.Line2)) = B.Lines; bThere = true; } }
 	++F.Round;
 	S.Rounds.Reset();
 	S.Fronts.Reset();
@@ -539,16 +692,19 @@ void AEyeWar::BeginFront(FEyeNetConquest& S, int32 City)
 	TakeF.Reset();
 	Waves.Reset();
 	const EyeFrontline::FGraph* G = EyeFrontline::Graph(this);
+	// (Claude di Manu, regola di Manu) una citta' libera e' tutta dei predoni: solo caserme, niente nucleo e niente scudo.
+	// Una gia' conquistata la difende chi ce l'ha: tutte le caserme sue, il suo nucleo e lo scudo
+	const int32 Own = CityGovernor(this, City);
+	const bool bHeld = Own >= 0 && Own < 3;
 	for (int32 i = 0; G && i < G->Num; ++i)
 	{
 		const int32 p = G->First + i;
-		// (Claude di Manu, regola di Manu) la citta' nuova e' tutta dei predoni, col nucleo e lo scudo: ci si arriva dal corridoio
-		S.Barracks[p] = 100;
-		SetPointOwner(S, p, Neutral);
-		S.Flaks[p] = 0;
+		if (!bThere) { S.Barracks[p] = 100; SetPointOwner(S, p, bHeld ? Own : (int32)Neutral); }   // (qualcuno la sta gia' assediando: resta com'e')
+		if (!bHeld) { S.Flaks[p] = 0; }
 	}
 	if (S.Cores.IsValidIndex(City)) { S.Cores[City] = 100; CoreHPF.Remove(City); }
-	for (int32 s = 0; s < Sides; ++s) { S.Garrison[City * Sides + s] = s < 3 ? 60 : 90; }
+	for (int32 s = 0; s < Sides; ++s) { S.Garrison[City * Sides + s] = s < 3 ? (s == Own ? 120 : (EyeFrontline::BaseUp(this, City, s) ? 60 : 0)) : (bHeld ? 0 : 90); }   // gli uomini arrivano con l'incrociatore (BasesTick)
+	if (bHeld) { Announce(FString::Printf(TEXT("IL FRONTE ARRIVA SU %s, DEI %s: ROMPETE IL NUCLEO PER FAR ENTRARE I MEZZI"), *Planet(L->Cities[City].Planet).Name, SideName(Own))); }
 	FLocal& D = Data(this);
 	D.Given.Reset();
 	D.GiveAt.Reset();
@@ -569,8 +725,11 @@ void AEyeWar::SaveFront() const
 	if (bTrial || !N || N->Frontline.City < 0) { return; }
 	FEyeNetFrontline F = N->Frontline;
 	FBufferArchive Ar;
-	int32 V = 2;
+	int32 V = 3;
 	Ar << V << F.City << F.Stage << F.Left << F.Round << F.Score0 << F.Score1 << F.Score2 << F.Win0 << F.Win1 << F.Win2 << F.Line0 << F.Line1 << F.Line2;
+	int32 Nb = N->Conquest.Bases.Num();
+	Ar << Nb;
+	for (FEyeNetBase B : N->Conquest.Bases) { FVector At = B.At; if (B.State == 3) { B.State = 1; } Ar << B.Side << B.Slot << B.State << B.City << At << B.Lines; }
 	FFileHelper::SaveArrayToFile(Ar, *FrontPath());
 }
 
@@ -714,10 +873,26 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 			FEyeNetFrontline X;
 			int32 V = 0;
 			Ar << V << X.City << X.Stage << X.Left << X.Round << X.Score0 << X.Score1 << X.Score2 << X.Win0 << X.Win1 << X.Win2;
-			if (V == 2) { Ar << X.Line0 << X.Line1 << X.Line2; }
-			if (V == 2 && !Ar.IsError() && L->Cities.IsValidIndex(X.City) && X.Stage != EyeFrontline::Pause) { F = X; }
+			if (V >= 2) { Ar << X.Line0 << X.Line1 << X.Line2; }
+			TArray<FEyeNetBase> Kept;
+			if (V == 3)
+			{
+				int32 Nb = 0;
+				Ar << Nb;
+				for (int32 k = 0; k < FMath::Clamp(Nb, 0, 64) && !Ar.IsError(); ++k)
+				{
+					FEyeNetBase B;
+					FVector At;
+					Ar << B.Side << B.Slot << B.State << B.City << At << B.Lines;
+					B.At = At;
+					B.Born = S.Clock - EyeFrontline::LandTime - 1.f;
+					if (!Ar.IsError() && B.Side < 3 && B.State < 2 && L->Cities.IsValidIndex(B.City)) { B.State = 1; Kept.Add(B); }
+				}
+			}
+			if (!Ar.IsError()) { S.Bases = Kept; }
+			if (V >= 2 && V <= 3 && !Ar.IsError() && L->Cities.IsValidIndex(X.City) && X.Stage != EyeFrontline::Pause) { F = X; }
 		}
-		if (F.City < 0) { BeginFront(S, NextCity(*L, -1)); }
+		if (F.City < 0) { BeginFront(S, EyeFrontline::NextFront(this, -1, 0)); }
 	}
 	const EyeFrontline::FGraph* G = EyeFrontline::Graph(this);
 	if (!G) { return; }
@@ -751,12 +926,12 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 			(Best == 0 ? F.Win0 : (Best == 1 ? F.Win1 : F.Win2)) += 1;
 			F.Stage = EyeFrontline::Pause;
 			F.Left = PauseLength;
-			for (int32 c : L->PlanetCities[CI.Planet]) { for (int32 p = L->Cities[c].FirstPoint; p < L->Cities[c].FirstPoint + L->Cities[c].NumPoints; ++p) { if (S.Owners[p] != Best) { SetPointOwner(S, p, Best); } } }
+			for (int32 c : L->PlanetCities[CI.Planet]) { for (int32 p = L->Cities[c].FirstPoint; p < L->Cities[c].FirstPoint + L->Cities[c].NumPoints; ++p) { if (S.Owners[p] != Best) { SetPointOwner(S, p, Best); } } S.Cores[c] = 100; CoreHPF.Remove(c); }   // (Claude di Manu) il pianeta e' loro: ogni citta' ha il loro nucleo
 			Announce(FString::Printf(TEXT("%s E' DEI %s! IL FRONTE CAMBIA PIANETA"), *Planet(CI.Planet).Name, SideName(Best)), CI.Center(), Far);
 			UE_LOG(LogTemp, Display, TEXT("EyeFrontline: allerta finita, vincono i %s; tenuti %d %d %d, vittorie %d %d %d"), SideName(Best), Held[0], Held[1], Held[2], F.Win0, F.Win1, F.Win2);
 			SaveFront();
 		}
-		else { BeginFront(S, NextCity(*L, F.City)); return; }
+		else { BeginFront(S, EyeFrontline::NextFront(this, F.City, F.Round)); return; }
 	}
 
 	D.SecT -= Dt;
@@ -768,7 +943,7 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 	if (F.Stage == EyeFrontline::Alert) { F.Score0 += Val[0]; F.Score1 += Val[1]; F.Score2 += Val[2]; }
 	// i premi: solo dai punti collegati al proprio campo
 	int32 Goods[3] = { 1, 1, 1 };
-	for (int32 s = 0; s < 3; ++s) { S.Perks[s] = 0; }
+	for (int32 s = 0; s < 3; ++s) { S.Perks[s] = EyeAncients::PerksOf(this, s); }   // (Claude di Manu) i dieci minuti di premio di un angelo antico abbattuto
 	for (int32 i = 0; i < G->Num; ++i)
 	{
 		const int32 s = S.Owners[G->First + i];
@@ -783,6 +958,8 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 		}
 	}
 	FrontEvents(S, Who);
+	BasesTick(S, Who);   // (Claude di Manu) le case base: gli incrociatori a terra (Terra/EyeCruiserBase.cpp)
+	CoresRest(S, Who);   // (Claude di Manu) i nuclei delle capitali e delle citta' conquistate (Terra/EyeHoldings.cpp)
 	TrenchTick(S, Who);   // (Claude di Manu) il corridoio (Terra/EyeFrontTrench.cpp)
 	FrontTurn(S, Val);   // (Claude di Simo) la svolta e il finale (Terra/EyeFrontTurn.cpp)
 	// i rinforzi: chi ha meno giocatori ha piu' soldati, chi e' ultimo ne ha qualcuno in piu'
@@ -793,10 +970,13 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 		const int32 Top = FMath::Max3(Val[0], Val[1], Val[2]), Low = FMath::Min3(Val[0], Val[1], Val[2]);
 		for (int32 s = 0; s < 3; ++s)
 		{
-			S.Goods[s] = FMath::Min(999, S.Goods[s] + Goods[s]);
-			S.Reserve[s] = 200;
-			int32 Want = 40 + 4 * FMath::Max(0, 20 - Players[s]);
+			// (Claude di Manu, regola di Manu) piu' pianeti e citta' si hanno, piu' risorse, riserva e uomini arrivano (Terra/EyeHoldings.cpp)
+			const EyeConquest::FHoldings Hd = EyeConquest::Holdings(this, s, true);
+			S.Goods[s] = FMath::Min(999, S.Goods[s] + Goods[s] + Hd.Planets);
+			S.Reserve[s] = FMath::Min(FMath::Max(S.Reserve[s], Hd.MaxReserve()), S.Reserve[s] + Hd.ReserveGrow());
+			int32 Want = 40 + 4 * FMath::Max(0, 20 - Players[s]) + 4 * FMath::Clamp(Hd.Planets - 1, 0, 10);
 			if (Top > Low) { Want = Val[s] == Top ? Want * 8 / 10 : (Val[s] == Low ? Want * 5 / 4 : Want); }
+			if (!EyeFrontline::BaseUp(this, F.City, s) && CityGovernor(this, F.City) != s) { continue; }   // (Claude di Manu) senza casa base non arriva nessuno
 			uint16& Men = S.Garrison[F.City * Sides + s];
 			const int32 Add = FMath::Clamp(Want - (int32)Men, 0, 24);
 			if (Add > 0) { Men = (uint16)(Men + Add); Waves.FindOrAdd(F.City * Sides + s) += Add; }
@@ -810,7 +990,7 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 	if (D.GiftT <= 0.f && F.Stage != EyeFrontline::Pause)
 	{
 		D.GiftT = 5.f;
-		for (int32 F2 = 0; F2 < 3; ++F2) { StampCamp(W, G->Camp[F2], F2); }
+		for (const FEyeNetBase& B : S.Bases) { if (B.State == 1) { StampCamp(W, B.At, B.Side); } }   // (Claude di Manu) davanti alla prua di ogni incrociatore a terra
 		for (int32 i = 0; i < G->Num; ++i)
 		{
 			const int32 p = G->First + i, s = S.Owners[p];
@@ -848,11 +1028,13 @@ void AEyeWar::FrontTick(FEyeNetConquest& S, float Dt)
 void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 {
 	const FEyeNetFrontline* S = State(Ctx);
-	const FGraph* G = Graph(Ctx);
 	const FLayout* L = EyeConquest::Get(Ctx);
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Ctx);
 	AEyeWar* War = AEyeWar::Get(Ctx);
-	if (!S || !G || !L || !W || !Me || !War) { return; }
+	if (!S || !L || !W || !Me || !War) { return; }
+	const int32 Mine = Here(Me);   // (Claude di Manu) la citta' per cui combatte: il fronte, o quella dove c'e' un incrociatore
+	const FGraph* G = GraphOf(Ctx, Mine);
+	if (!G) { return; }
 	const int32 F = Me->GetFaction();
 	if (F > 2) { return; }
 	FLocal& D = Data(Ctx);
@@ -876,9 +1058,11 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 	if (D.bHome && !Me->IsDead())
 	{
 		const APlayerController* PC = Cast<APlayerController>(Me->GetController());
-		if (FVector::Dist2D(Me->GetActorLocation(), CI.Center()) < CI.BattleRadius() + 20000.f) { D.bHome = false; }   // ci e' arrivato da solo
+		if (FVector::Dist2D(Me->GetActorLocation(), CI.Center()) < CI.BattleRadius() + 20000.f || (Mine != S->City && BaseIn(Ctx, Mine, F))) { D.bHome = false; }   // ci e' arrivato da solo
 		else if (PC && !Me->IsInMenu() && PC->WasInputKeyJustPressed(EKeys::Enter)) { GoToWar(Me); }
 	}
+	// (Claude di Manu) chi combatte su un altro pianeta ci resta: il fronte cambia, lui no
+	if (!D.bHome && D.Round != S->Round && D.Round >= 0 && D.Faction == F && Mine != S->City && BaseIn(Ctx, Mine, F)) { D.Round = S->Round; }
 	// si va al fronte: ogni volta che cambia pianeta, chi e' gia' in guerra
 	if (!D.bHome && (D.Round != S->Round || D.Faction != F) && Me->IsReady() && !Me->IsInMenu() && !Me->IsDead())
 	{
@@ -972,8 +1156,8 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		D.RankSeen = Rk;
 	}
 	// un punto preso con me dentro: onore
-	const bool bFresh = D.Owners.Num() != G->Num;
-	if (bFresh) { D.Owners.Init(255, G->Num); }
+	const bool bFresh = D.Owners.Num() != G->Num || D.OwnersCity != G->City;
+	if (bFresh) { D.Owners.Init(255, G->Num); D.OwnersCity = G->City; }
 	for (int32 i = 0; i < G->Num; ++i)
 	{
 		const uint8 Now = (uint8)PointOwner(Ctx, G->First + i);
@@ -991,7 +1175,7 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		D.HurtT = 1.f;
 		for (int32 s = 0; s < 3; ++s)
 		{
-			if (s == F || FVector::Dist2D(Me->GetActorLocation(), G->Camp[s]) > CampRadius) { continue; }
+			if (s == F || !BaseUp(Ctx, G->City, s) || FMath::Min(FVector::Dist2D(Me->GetActorLocation(), G->Camp[s]), G->Has2[s] ? FVector::Dist2D(Me->GetActorLocation(), G->Camp2[s]) : 1e12) > CampRadius) { continue; }
 			Me->ShowMessage(FString::Printf(TEXT("IL CAMPO DEI %s NON SI PRENDE: VAI VIA"), SideName(s)), 1.5f, true);
 			Me->TakeDamage(70.f, FDamageEvent(), nullptr, nullptr);
 		}
@@ -1019,6 +1203,7 @@ void EyeFrontline::Tick(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 			B->RegisterComponent();
 			D.Beam[s] = B;
 		}
+		if (!G->Has[s]) { B->SetVisibility(false); continue; }
 		B->SetWorldLocationAndRotation(G->Camp[s] + FVector(0.f, 0.f, 600.f), FRotator::ZeroRotator);
 		B->SetWorldScale3D(FVector(2.f, 2.f, 12.f));
 		B->SetVisibility(FVector::DistSquared2D(Me->GetActorLocation(), G->Camp[s]) > FMath::Square(4500.f));   // da vicino riempirebbe lo schermo

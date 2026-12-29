@@ -48,7 +48,7 @@ namespace
 
 	int32 PointAt(const UObject* Ctx, const FVector& At)
 	{
-		const EyeFrontline::FGraph* G = EyeFrontline::Graph(Ctx);
+		const EyeFrontline::FGraph* G = EyeFrontline::GraphOf(Ctx, EyeFrontline::CityFor(Ctx, At));
 		const FLayout* L = EyeConquest::Get(Ctx);
 		for (int32 i = 0; G && L && i < G->Num; ++i)
 		{
@@ -186,7 +186,7 @@ bool EyeSquad::CanJoin(const AEyeSurvivor* Me, const AEyeSurvivor* Mate)
 	if (!IsMate(Me, Mate) || Mate->IsDead() || !Mate->IsRemoteCopy()) { return false; }
 	const FEyeNetPose& Q = Mate->GetPose();
 	if (Q.Vehicle || (Q.Flags & (EyePoseFlags::Dead | EyePoseFlags::Swim | EyePoseFlags::Climbing)) || (Q.Extra & (EyePoseExtra::OnShip | EyePoseExtra::Helm | EyePoseExtra::Cannon | EyePoseExtra::Airborne))) { return false; }
-	const EyeFrontline::FGraph* G = EyeFrontline::Graph(Me);
+	const EyeFrontline::FGraph* G = EyeFrontline::GraphOf(Me, EyeFrontline::Here(Mate));   // (Claude di Manu) anche su un altro pianeta
 	const FLayout* L = EyeConquest::Get(Me);
 	const FVector At = Mate->GetActorLocation();
 	if (!G || !L || FVector::Dist2D(At, L->Cities[G->City].Center()) > L->Cities[G->City].BattleRadius()) { return false; }
@@ -212,7 +212,7 @@ uint8 EyeSquad::Ping(AEyeSurvivor* Me)
 {
 	FSquadLocal& D = Local(Me);
 	const APlayerController* PC = Cast<APlayerController>(Me->GetController());
-	const EyeFrontline::FGraph* G = EyeFrontline::Graph(Me);
+	const EyeFrontline::FGraph* G = EyeFrontline::GraphOf(Me, EyeFrontline::Here(Me));
 	const FLayout* L = EyeConquest::Get(Me);
 	const AEyeVoxelWorld* W = AEyeVoxelWorld::Get(Me);
 	if (!PC || !G || !L || !W || D.Squad < 0) { return None; }

@@ -98,9 +98,8 @@ namespace
 			Foe(EEyeEnemyKind::Brute, FVector(0.f, 0.f, 0.f));
 			break;
 		case Choir:
-			Foe(EEyeEnemyKind::Wheel, FVector(0.f, 0.f, 1800.f));
-			Foe(EEyeEnemyKind::Seraph, FVector(900.f, 0.f, 1400.f));
-			Foe(EEyeEnemyKind::Seraph, FVector(-900.f, 0.f, 1400.f));
+			// (regola di Manu) gli angeli giganti stanno solo nelle rovine antiche: il coro sono sei Fedeli armati
+			for (int32 i = 0; i < 6; ++i) { Foe(i ? EEyeEnemyKind::Bandit : EEyeEnemyKind::Brute, FVector(FMath::Cos(i * 1.05f), FMath::Sin(i * 1.05f), 0.f) * 800.f); if (AEyeTerraEnemy* E = St.Foes.Num() ? Cast<AEyeTerraEnemy>(St.Foes.Last().Get()) : nullptr) { E->MakeSoldier(1, false); } }
 			break;
 		case Mines:
 			St.MinesLeft = 7;   // esplodono una dopo l'altra attorno a te: corri via!

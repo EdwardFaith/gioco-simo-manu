@@ -14,6 +14,8 @@
 #include "CoreMinimal.h"
 
 class AEyeSurvivor;
+class AEyeVehicle;
+struct FEyeNetBase;
 struct FEyeNetFrontline;
 
 namespace EyeFrontline
@@ -35,7 +37,44 @@ namespace EyeFrontline
 		FVector Line[3][NumLines];
 		float CampYaw[3] = { 0.f, 0.f, 0.f };
 		int32 Home[3] = { -1, -1, -1 };
+		/** (Claude di Manu) chi ha un campo qui: al fronte tutte e tre, sugli altri pianeti solo chi ci ha fatto atterrare un incrociatore. Il secondo incrociatore. */
+		bool Has[3] = { false, false, false };
+		bool Has2[3] = { false, false, false };
+		FVector Camp2[3] = { FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector };
+		int32 Home2[3] = { -1, -1, -1 };
 	};
+
+	/** (Claude di Manu, regola di Manu) LA CASA BASE E' UN INCROCIATORE A TERRA (Terra/EyeCruiserBase.cpp).
+	 *  Al massimo due per fazione su ogni pianeta; il secondo costa molti punti comando. Rinascere: -1 quello della citta' dove si combatte, gli altri BaseCode, un veicolo CarCode. */
+	constexpr int32 BaseCode = -10000000, CarCode = -20000000;
+	constexpr float LandTime = 25.f, FirstCost = 60.f, SecondCost = 200.f, FlyCost = 20.f;
+	/** Quanto ci mette a posarsi (dall'orbita, o da dove la stavano guidando). Dove si sale per guidarla. */
+	float LandingTime(const FEyeNetBase& B);
+	FVector HelmSpot(const UObject* Ctx, const FEyeNetBase& B);
+	/** La citta' per cui combatte P: quella del fronte, o quella piu' vicina con un incrociatore a terra. */
+	int32 Here(const AEyeSurvivor* P);
+	int32 CityFor(const UObject* Ctx, const FVector& At);
+	/** Il disegno di una citta' (fronte o assediata da un incrociatore); nullptr se li' non si combatte. */
+	const FGraph* GraphOf(const UObject* Ctx, int32 City);
+	/** L'incrociatore di Side in quella citta' (il primo, o il secondo), a terra o in arrivo; nullptr se non c'e'. */
+	const FEyeNetBase* BaseIn(const UObject* Ctx, int32 City, int32 Side, int32 Which = 0, bool bDown = false);
+	/** E' a terra e si puo' usare? */
+	bool BaseUp(const UObject* Ctx, int32 City, int32 Side);
+	/** Quale incrociatore scende adesso su quel pianeta: 0 il primo, 1 il secondo, -1 ci sono gia' tutti e due. E quanto costa. */
+	int32 NextSlot(const UObject* Ctx, int32 Planet, int32 Side);
+	float CruiserCost(const UObject* Ctx, int32 Planet, int32 Side);
+	/** Si puo' atterrare li'? City: la citta' che si assedia, At: il campo davanti alla prua. */
+	bool LandingSpot(const UObject* Ctx, int32 Side, const FVector& Want, int32& City, FVector& At, FString* Why = nullptr);
+	/** Dove si guarda sul terreno, anche lontano o dall'alto di una nave. */
+	FVector LookGround(const UObject* Ctx, const FVector& From, const FVector& Dir, float Range = 400000.f);
+	/** Fra quanto l'incrociatore del fronte scende da solo (sotto zero: e' gia' sceso). */
+	float AutoIn(const UObject* Ctx, int32 Side);
+	/** Il posto di rinascita Pick e' un campo? */
+	bool CampOf(const AEyeSurvivor* P, int32 Pick, int32& City, FVector& At, float& Yaw, bool& bUp);
+	AEyeVehicle* CarOf(const AEyeSurvivor* P, int32 Pick);
+	/** Dove sta sulla piantina il posto Pick. */
+	bool PickAt(const AEyeSurvivor* P, int32 Pick, FVector& At);
+	void SetPick(const AEyeSurvivor* P, int32 Pick);
 
 	/** La prossima partita aperta da questo computer e' una Conquista? (menu o -EyeConquista) */
 	bool Wanted();
@@ -47,8 +86,6 @@ namespace EyeFrontline
 	/** Si sta giocando la Conquista (vale su tutti i computer)? */
 	bool On(const UObject* Ctx);
 	const FEyeNetFrontline* State(const UObject* Ctx);
-	/** (Claude di Manu) in questa citta' nucleo e scudo contano? Fuori dalla guerra infinita sempre; li' solo nella citta' del fronte. */
-	bool Fights(const UObject* Ctx, int32 City);
 	/** I collegamenti del fronte di adesso (nullptr se non c'e'). */
 	const FGraph* Graph(const UObject* Ctx);
 	/** Il punto e' del fronte di adesso? */
@@ -57,6 +94,11 @@ namespace EyeFrontline
 	bool Linked(const UObject* Ctx, int32 Point, int32 Side);
 	/** Side lo puo' prendere adesso? */
 	bool CanTake(const UObject* Ctx, int32 Point, int32 Side);
+	/** (Claude di Manu, regola di Manu) IL PALAZZO: prima cade il nucleo (se la citta' e' di una fazione), e bisogna tenere un terzo delle caserme. */
+	enum EGate : uint8 { GateOpen = 0, GateCore, GateBarracks };
+	EGate PalaceGate(const UObject* Ctx, int32 Side, int32& Have, int32& Need, int32 City = -1);
+	/** Dove va il fronte dopo: prima i pianeti liberi; ogni tre fronti (o quando non ce n'e' piu') su un pianeta di chi ne ha di piu'. */
+	int32 NextFront(const UObject* Ctx, int32 After, int32 Round);
 	int32 Worth(const UObject* Ctx, int32 Side);
 	const TCHAR* GiftName(EGift G);
 	/** (Claude di Simo) il gran finale: gli ultimi due minuti dell'allerta, tutto sul palazzo (Terra/EyeFrontTurn.cpp). */
@@ -72,10 +114,10 @@ namespace EyeFrontline
 	/** (Claude di Manu) Il giocatore di questo computer e' ancora nella sua capitale: ci si nasce, e in guerra ci va quando vuole lui (INVIO: guerra veloce). */
 	bool AtHome(const AEyeSurvivor* P);
 	/** Quante trincee ha preso Side, a che punto e' la prossima (sotto zero: perde l'ultima); assedia una citta' con lo scudo; il posto suo piu' avanti. */
-	int32 Lines(const UObject* Ctx, int32 Side);
-	int32 LineProgress(const UObject* Ctx, int32 Side);
-	bool Besieging(const UObject* Ctx, int32 Side);
-	FVector ForwardBase(const UObject* Ctx, int32 Side);
+	int32 Lines(const UObject* Ctx, int32 Side, int32 City = -1);   // City -1: il fronte
+	int32 LineProgress(const UObject* Ctx, int32 Side, int32 City = -1);
+	bool Besieging(const UObject* Ctx, int32 Side, int32 City = -1);
+	FVector ForwardBase(const UObject* Ctx, int32 Side, int32 City = -1);
 	void TrenchLocal(UObject* Ctx, AEyeSurvivor* Me);
 	void TrenchTest(UObject* Ctx, AEyeSurvivor* Me, float Dt);
 	/** Guerra veloce: si scende al proprio campo del fronte di adesso. */

@@ -1,4 +1,5 @@
 #include "Terra/EyeTerraDirector.h"
+#include "Terra/EyeDeathReplay.h"
 #include "Terra/EyeBlastFeel.h"
 #include "Terra/EyeCityShield.h"
 #include "Terra/EyeFieldProps.h"
@@ -1013,8 +1014,8 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 			switch (Fauna)
 			{
 			case 1: K = EEyeEnemyKind::Spider; Swarm = FMath::RandRange(3, 6); break;                                              // sciami
-			case 2: K = FMath::FRand() < 0.5f ? EEyeEnemyKind::Cutter : (FMath::FRand() < 0.5f ? EEyeEnemyKind::Seraph : EEyeEnemyKind::Celestial); break;   // bestie grosse
-			case 3: K = FMath::FRand() < 0.6f ? EEyeEnemyKind::Spider : EEyeEnemyKind::Wheel; Swarm = K == EEyeEnemyKind::Spider ? 2 : 1; break;            // macchine
+			case 2: K = FMath::FRand() < 0.5f ? EEyeEnemyKind::Cutter : EEyeEnemyKind::Raider; break;   // bestie grosse (Claude di Manu: gli angeli giganti stanno solo nelle rovine, Terra/EyeAncients.h)
+			case 3: K = FMath::FRand() < 0.6f ? EEyeEnemyKind::Spider : EEyeEnemyKind::Raider; Swarm = K == EEyeEnemyKind::Spider ? 2 : 1; break;            // macchine
 			case 4: Swarm = 0; break;                                                                                             // niente di vivo
 			default: break;
 			}
@@ -1132,7 +1133,8 @@ void AEyeTerraDirector::UpdateSpawns(float Dt, AEyeSurvivor* Player)
 	AEyeTerraSky* Sky = AEyeTerraSky::Get(this);
 	const bool bNight = Sky && Sky->IsNight();
 	CelestialTimer -= Dt * (bNight ? 2.2f : 1.f);
-	if (CelestialTimer <= 0.f)
+	constexpr bool bRoamers = false;   // (regola di Manu) sono tre per pianeta, nelle rovine antiche: niente angeli giganti a caso (Terra/EyeAncients.h)
+	if (bRoamers && CelestialTimer <= 0.f)
 	{
 		CelestialTimer = FMath::FRandRange(80.f, 140.f);
 		int32 Count = 0;
@@ -2656,6 +2658,18 @@ void AEyeTerraController::PlayerTick(float DeltaTime)
 		// (Claude di Simo) nella Conquista si sceglie dove rinascere
 		if (EyeFrontline::On(this))
 		{
+			// (Claude di Manu, regola di Manu) come in Battlefield: la piantina si clicca
+			if (!bDeathMouse && !AEyeDeathReplay::Live(this) && !P->IsInMenu())
+			{
+				bDeathMouse = true;
+				bShowMouseCursor = true;
+				FInputModeGameAndUI Mode;
+				Mode.SetHideCursorDuringCapture(false);
+				SetInputMode(Mode);
+				int32 VX = 0, VY = 0;
+				GetViewportSize(VX, VY);
+				SetMouseLocation(VX / 2, VY / 2);
+			}
 			if (WasInputKeyJustPressed(EKeys::A) || WasInputKeyJustPressed(EKeys::Left)) { EyeFrontline::MovePick(P, -1); }
 			if (WasInputKeyJustPressed(EKeys::D) || WasInputKeyJustPressed(EKeys::Right)) { EyeFrontline::MovePick(P, 1); }
 			if (WasInputKeyJustPressed(EKeys::W) || WasInputKeyJustPressed(EKeys::Up)) { EyeSquad::Change(P, -1); }
@@ -2671,6 +2685,7 @@ void AEyeTerraController::PlayerTick(float DeltaTime)
 	{
 		DeadWait = 0.f;
 	}
+	if (bDeathMouse && P && !P->IsDead()) { bDeathMouse = false; if (!P->IsInMenu()) { bShowMouseCursor = false; SetInputMode(FInputModeGameOnly()); } }
 }
 
 // ----------------------------------------------------------------------

@@ -1,5 +1,6 @@
 // EYE IN THE SKY - (Claude di Manu) IL CORRIDOIO DELLA GUERRA INFINITA: le trincee fra il proprio campo e la citta'.
 //
+// La citta' puo' essere dei predoni (solo caserme) o di una fazione (nucleo e scudo): il corridoio c'e' sempre.
 // Regola di Manu: il nucleo si puo' rompere sempre (a piedi si passa dallo scudo, giocatori e soldati; mezzi, incrociatori, colossi e mostri no), ma il corridoio serve ad ARRIVARCI con le risorse.
 // Ogni fazione ha il suo, tre linee dal campo alla cupola, da prendere in ordine. A ogni linea presa:
 //  - i giocatori ci rinascono e i rinforzi partono da li' (AEyeHorde::Commander, EyeFrontline::ForwardBase);
@@ -33,11 +34,13 @@ namespace
 	{
 		TWeakObjectPtr<UWorld> World;
 		int32 Round = -1;
-		float P[3] = { 0.f, 0.f, 0.f }, PushT = PushEvery;
-		int32 Guards = 0;                   // le linee dove la guarnigione c'e' gia' stata (s * 3 + k)
+		float PushT = PushEvery;
+		TMap<int32, float> P;               // quanto manca alla linea (chiave: citta' * 3 + fazione)
+		TMap<int32, int32> Guards;          // le linee dove la guarnigione c'e' gia' stata (bit k)
 		TMap<int32, TWeakObjectPtr<AEyeVehicle>> Tanks;
 		TMap<int32, float> TankAt;
 		int32 Seen[3] = { -1, -1, -1 };     // per i messaggi di questo computer
+		int32 SeenCity = -1;
 	};
 	FTrench& Trench(const UObject* Ctx)
 	{
@@ -47,29 +50,31 @@ namespace
 	}
 }
 
-int32 EyeFrontline::Lines(const UObject* Ctx, int32 Side)
+int32 EyeFrontline::Lines(const UObject* Ctx, int32 Side, int32 City)
 {
 	const FEyeNetFrontline* S = State(Ctx);
+	if (S && City >= 0 && City != S->City) { const FEyeNetBase* B = BaseIn(Ctx, City, Side, 0, true); return B ? FMath::Clamp((int32)B->Lines, 0, NumLines) : 0; }   // un altro pianeta: il corridoio e' del suo incrociatore
 	return S && Side >= 0 && Side < 3 ? FMath::Clamp((int32)(Side == 0 ? S->Line0 : (Side == 1 ? S->Line1 : S->Line2)), 0, NumLines) : 0;
 }
 
-int32 EyeFrontline::LineProgress(const UObject* Ctx, int32 Side)
+int32 EyeFrontline::LineProgress(const UObject* Ctx, int32 Side, int32 City)
 {
 	const FEyeNetFrontline* S = State(Ctx);
+	if (S && City >= 0 && City != S->City) { const FEyeNetBase* B = BaseIn(Ctx, City, Side, 0, true); return B ? (int32)B->LineP : 0; }
 	return S && Side >= 0 && Side < 3 ? (int32)(Side == 0 ? S->LineP0 : (Side == 1 ? S->LineP1 : S->LineP2)) : 0;
 }
 
-bool EyeFrontline::Besieging(const UObject* Ctx, int32 Side)
+bool EyeFrontline::Besieging(const UObject* Ctx, int32 Side, int32 City)
 {
 	const FEyeNetFrontline* S = State(Ctx);
-	return S && Side >= 0 && Side < 3 && CityShield(Ctx, S->City) && CityGovernor(Ctx, S->City) != Side;
+	return S && Side >= 0 && Side < 3 && CityGovernor(Ctx, City >= 0 ? City : S->City) != Side;   // (regola di Manu) le trincee servono sempre, anche contro i predoni che non hanno scudo
 }
 
-FVector EyeFrontline::ForwardBase(const UObject* Ctx, int32 Side)
+FVector EyeFrontline::ForwardBase(const UObject* Ctx, int32 Side, int32 City)
 {
-	const FGraph* G = Graph(Ctx);
-	if (!G || Side < 0 || Side > 2) { return FVector::ZeroVector; }
-	const int32 N = Lines(Ctx, Side);
+	const FGraph* G = City >= 0 ? GraphOf(Ctx, City) : Graph(Ctx);
+	if (!G || Side < 0 || Side > 2 || !G->Has[Side]) { return FVector::ZeroVector; }
+	const int32 N = Lines(Ctx, Side, City);
 	return N > 0 ? G->Line[Side][N - 1] : G->Camp[Side];
 }
 
@@ -78,31 +83,43 @@ void AEyeWar::TrenchTick(FEyeNetConquest& S, const TArray<AEyeSurvivor*>& Who)
 {
 	using namespace EyeFrontline;
 	const FLayout* L = EyeConquest::Get(this);
-	const FGraph* G = Graph(this);
 	AEyeNetState* N = AEyeNetState::Get(this);
 	AEyeHorde* H = AEyeHorde::Get(this);
 	AEyeVoxelWorld* W = AEyeVoxelWorld::Get(this);
-	if (!L || !G || !N || !H || !W) { return; }
+	if (!L || !N || !H || !W) { return; }
 	FEyeNetFrontline& F = N->Frontline;
 	FTrench& D = Trench(this);
-	if (D.Round != F.Round) { const int32 R = F.Round; const TWeakObjectPtr<UWorld> Wd = D.World; D = FTrench(); D.World = Wd; D.Round = R; }
-	if (F.Stage == Pause) { return; }
-	const int32 Gov = CityGovernor(this, F.City);
-	const float Far = L->Cities[F.City].BattleRadius() + 60000.f;
+	if (D.Round != F.Round)
+	{
+		D.Round = F.Round;
+		D.PushT = PushEvery;
+		for (int32 s = 0; s < 3; ++s) { D.P.Remove(F.City * 3 + s); D.Guards.Remove(F.City * 3 + s); for (int32 k = 0; k < NumLines; ++k) { D.Tanks.Remove((F.City * 3 + s) * 3 + k); D.TankAt.Remove((F.City * 3 + s) * 3 + k); } }
+	}
+	// (Claude di Manu) tutti i corridoi: i tre del fronte, e uno per ogni incrociatore atterrato su un altro pianeta (dove c'e' qualcuno a combattere)
+	struct FWay { int32 City, Side; uint8* Num; int16* Net; };
+	TArray<FWay, TInlineAllocator<8>> Ways;
+	if (F.Stage != Pause) { for (int32 s = 0; s < 3; ++s) { Ways.Add({ F.City, s, s == 0 ? &F.Line0 : (s == 1 ? &F.Line1 : &F.Line2), s == 0 ? &F.LineP0 : (s == 1 ? &F.LineP1 : &F.LineP2) }); } }
+	for (FEyeNetBase& B : S.Bases) { if (B.City != F.City && B.State == 1 && Live.Contains((int32)B.City) && BaseIn(this, B.City, B.Side, 0, true) == &B) { Ways.Add({ B.City, B.Side, &B.Lines, &B.LineP }); } }
 	D.PushT -= 1.f;
 	int32 Push = -1;
 	if (D.PushT <= 0.f)
 	{
 		D.PushT = PushEvery;
 		TArray<int32> Can;
-		for (int32 s = 0; s < 3; ++s) { if (s != Gov && Lines(this, s) > 0) { Can.Add(s); } }
+		for (int32 w = 0; w < Ways.Num(); ++w) { if (Ways[w].Side != CityGovernor(this, Ways[w].City) && *Ways[w].Num > 0) { Can.Add(w); } }
 		if (Can.Num() > 0) { Push = Can[FMath::RandHelper(Can.Num())]; }
 	}
-	for (int32 s = 0; s < 3; ++s)
+	for (int32 w = 0; w < Ways.Num(); ++w)
 	{
-		uint8& Num = s == 0 ? F.Line0 : (s == 1 ? F.Line1 : F.Line2);
-		int16& Net = s == 0 ? F.LineP0 : (s == 1 ? F.LineP1 : F.LineP2);
-		float& P = D.P[s];
+		const int32 City = Ways[w].City, s = Ways[w].Side, WayKey = City * 3 + s;
+		const FGraph* G = GraphOf(this, City);
+		if (!G || !G->Has[s]) { continue; }
+		const int32 Gov = CityGovernor(this, City);
+		const float Far = L->Cities[City].BattleRadius() + 60000.f;
+		uint8& Num = *Ways[w].Num;
+		int16& Net = *Ways[w].Net;
+		float& P = D.P.FindOrAdd(WayKey, 0.f);
+		int32& Guards = D.Guards.FindOrAdd(WayKey, 0);
 		if (s == Gov) { P = 0.f; Net = 0; continue; }
 		bool bHuman = false;   // un giocatore dei nostri e' li': si fa prima
 		auto Count = [&](int32 k, int32& Us, int32& Them)
@@ -116,13 +133,13 @@ void AEyeWar::TrenchTick(FEyeNetConquest& S, const TArray<AEyeSurvivor*>& Who)
 		};
 		// la guarnigione: una squadra di chi tiene la citta' in ogni linea da prendere; e ogni tanto prova a riprendersi l'ultima persa
 		const FVector Out = (G->Camp[s] - G->Line[s][0]).GetSafeNormal2D();
-		if (Num < NumLines && !(D.Guards & (1 << (s * 3 + Num))))
+		if (Num < NumLines && !(Guards & (1 << Num)))
 		{
-			if (H->PostSquad(F.City, Gov, 8, G->Line[s][Num] - Out * 250.f, G->Camp[s])) { D.Guards |= 1 << (s * 3 + Num); }
+			if (H->PostSquad(City, Gov, 8, G->Line[s][Num] - Out * 250.f, G->Camp[s])) { Guards |= 1 << Num; }
 		}
-		if (Push == s)
+		if (Push == w)
 		{
-			H->PostSquad(F.City, Gov, 10, G->Line[s][Num - 1] - Out * 3600.f, G->Camp[s], &G->Line[s][Num - 1]);
+			H->PostSquad(City, Gov, 10, G->Line[s][Num - 1] - Out * 3600.f, G->Camp[s], &G->Line[s][Num - 1]);
 			UE_LOG(LogTemp, Display, TEXT("EyeTrincea: i %s vanno a riprendersi la linea %d dei %s"), SideName(Gov), (int32)Num, SideName(s));
 		}
 		// 1. l'ultima presa: se ci sono solo nemici, si perde
@@ -139,7 +156,7 @@ void AEyeWar::TrenchTick(FEyeNetConquest& S, const TArray<AEyeSurvivor*>& Who)
 				{
 					P = 0.f;
 					--Num;
-					D.Guards |= 1 << (s * 3 + Num);   // ce l'hanno gia': sono quelli che l'hanno ripresa
+					Guards |= 1 << Num;   // ce l'hanno gia': sono quelli che l'hanno ripresa
 					Announce(FString::Printf(TEXT("I %s PERDONO LA TRINCEA %d DI %d"), SideName(s), Num + 1, NumLines), G->Line[s][Num], Far);
 					UE_LOG(LogTemp, Display, TEXT("EyeTrincea: i %s perdono la linea %d"), SideName(s), Num + 1);
 				}
@@ -167,7 +184,7 @@ void AEyeWar::TrenchTick(FEyeNetConquest& S, const TArray<AEyeSurvivor*>& Who)
 		// 3. i carri parcheggiati: uno per linea presa, dietro i sacchi; un altro due minuti dopo che e' andato
 		for (int32 k = 0; k < Num; ++k)
 		{
-			const int32 Key = s * 3 + k;
+			const int32 Key = WayKey * 3 + k;
 			AEyeVehicle* Old = D.Tanks.FindRef(Key).Get();
 			const FVector Spot = G->Line[s][k] + Out * 1100.f + FVector(-Out.Y, Out.X, 0.f) * (k % 2 ? -1300.f : 1300.f);
 			if (Old && !Old->IsWrecked() && FVector::Dist2D(Old->GetActorLocation(), Spot) < 6000.f) { D.TankAt.Remove(Key); continue; }
@@ -190,11 +207,13 @@ void AEyeWar::TrenchTick(FEyeNetConquest& S, const TArray<AEyeSurvivor*>& Who)
 /** Il giocatore di questo computer: la linea presa con lui dentro. */
 void EyeFrontline::TrenchLocal(UObject* Ctx, AEyeSurvivor* Me)
 {
-	const FGraph* G = Graph(Ctx);
+	const int32 City = Me ? Here(Me) : -1;
+	const FGraph* G = City >= 0 ? GraphOf(Ctx, City) : nullptr;
 	const int32 F = Me ? (int32)Me->GetFaction() : 3;
 	if (!G || F > 2) { return; }
 	FTrench& D = Trench(Ctx);
-	const int32 Now = Lines(Ctx, F);
+	if (D.SeenCity != City) { D.SeenCity = City; D.Seen[0] = D.Seen[1] = D.Seen[2] = -1; }
+	const int32 Now = Lines(Ctx, F, City);
 	if (D.Seen[F] >= 0 && Now > D.Seen[F] && !Me->IsDead() && FVector::Dist2D(Me->GetActorLocation(), G->Line[F][Now - 1]) < LineReach * 1.3f)
 	{
 		GiveHonor(25);
@@ -245,7 +264,7 @@ void EyeFrontline::TrenchTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 			Say(bDry && EyeCityShield::Depth(Dome, G->Camp[s]) > 1.0 && EyeCityShield::Depth(Dome, G->Line[s][NumLines - 1]) > 1.0, FString::Printf(TEXT("corridoio %d all'asciutto e fuori dalla cupola: campo a %.0f m, ultima linea a %.0f m dal bordo; altezze%s (citta' %d)"),
 				s, (FVector::Dist2D(G->Camp[s], Dome.C) - Dome.R) / 100.f, (FVector::Dist2D(G->Line[s][NumLines - 1], Dome.C) - Dome.R) / 100.f, *Zs, L->Cities[City].City.Ground));
 		}
-		Say(CityShield(Ctx, City) && CityGovernor(Ctx, City) == Neutral, TEXT("la citta' e' dei predoni e ha lo scudo"));
+		Say(!CityShield(Ctx, City) && !HasCore(Ctx, City) && CityGovernor(Ctx, City) == Neutral && Besieging(Ctx, F), TEXT("la citta' e' dei predoni: niente nucleo e niente scudo, ma le trincee ci sono"));
 		Say(FVector::Dist2D(Me->GetActorLocation(), G->Camp[F]) < 3000.f, TEXT("si parte dal proprio campo"));
 		Look(G->Line[F][0] + FVector(0.f, 0.f, 200.f));
 		Snap(TEXT("1campo"));
@@ -273,9 +292,13 @@ void EyeFrontline::TrenchTest(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		{
 			Snap(TEXT("5davanti"));
 			int32 Tanks = 0;
-			for (const TPair<int32, TWeakObjectPtr<AEyeVehicle>>& It : Trench(Ctx).Tanks) { const AEyeVehicle* V = It.Value.Get(); Tanks += V && It.Key / 3 == F && EyeCityShield::Depth(Dome, V->GetActorLocation()) > 1.0 ? 1 : 0; }
-			Say(Tanks == NumLines, FString::Printf(TEXT("%d carri parcheggiati fuori dallo scudo"), Tanks));
-			Say(!CityShield(Ctx, City) || H->CountInside(City, F, true) == 0, FString::Printf(TEXT("con lo scudo su nessun carro dentro (soldati a piedi dentro %d)"), H->CountInside(City, F)));
+			for (const TPair<int32, TWeakObjectPtr<AEyeVehicle>>& It : Trench(Ctx).Tanks) { const AEyeVehicle* V = It.Value.Get(); Tanks += V && It.Key / 3 == City * 3 + F && EyeCityShield::Depth(Dome, V->GetActorLocation()) > 1.0 ? 1 : 0; }
+			Say(Tanks == NumLines, FString::Printf(TEXT("%d carri parcheggiati alle trincee, fuori dalla citta'"), Tanks));
+			UE_LOG(LogTemp, Display, TEXT("EyeTrinceaTest: dentro la citta' dei predoni %d dei nostri a piedi, %d carri"), H->CountInside(City, F), H->CountInside(City, F, true));
+			// adesso la citta' la prende un'altra fazione: nucleo e scudo suoi
+			for (int32 i = 0; i < G->Num; ++i) { N->Conquest.Owners[G->First + i] = (uint8)((F + 1) % 3); }
+			N->Conquest.Cores[City] = 100;
+			Say(CityShield(Ctx, City) && HasCore(Ctx, City), TEXT("passata a un'altra fazione ha il nucleo e lo scudo"));
 			FVector P = L->Cities[City].CoreFeet() + FVector(1300.f, 0.f, 60.f);
 			Me->Teleport(P);
 			Next();

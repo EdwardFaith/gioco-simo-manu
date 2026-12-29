@@ -584,7 +584,7 @@ void AEyeWingShip::FlyPiloted(float Dt, AEyeSurvivor* Me)
     {
         AEyeSkyWar* Fleet=AEyeSkyWar::Get(this);
         AlignWait-=Dt;
-        if (!Fleet || AlignWait<=0 || Fleet->FindCapitalNear(Pos,60000.f)!=AlignCap || Hit(EKeys::X))
+        if (!Fleet || AlignWait<=0 || Fleet->FindCapitalNear(Pos,60000.f,true)!=AlignCap || Hit(EKeys::X))
         {
             AlignCap=INDEX_NONE;
             Me->ShowMessage(TEXT("Avvicinamento interrotto"),1.8f);
@@ -964,7 +964,7 @@ void AEyeWingShip::StandUp(AEyeSurvivor* By)
 {
 	if (!By) { return; }
 	// (Claude di Manu) vicino a un incrociatore si atterra sulla sua pista
-	if (const AEyeSkyWar* DS = AEyeSkyWar::Get(this); DS && DeckPhase == 0) { if (const int32 Cap = DS->FindCapitalNear(Pos, 45000.f); Cap >= 0) { StartLanding(By); return; } }
+	if (const AEyeSkyWar* DS = AEyeSkyWar::Get(this); DS && DeckPhase == 0) { if (const int32 Cap = DS->FindCapitalNear(Pos, 45000.f, true); Cap >= 0) { StartLanding(By); return; } }
 	// (Edward) accanto a una nave pirata: F = arpione e arrembaggio; la navetta resta li' ad aspettare
 	if (AEyeTerraSpace* Sp = AEyeTerraSpace::Get(this))
 	{
@@ -1246,7 +1246,7 @@ void AEyeWingShip::StartLanding(AEyeSurvivor* By)
     if (By)
     {
         AEyeSkyWar* Fleet=AEyeSkyWar::Get(this);
-        const int32 Cap=Fleet ? Fleet->FindCapitalNear(Pos,45000.f) : INDEX_NONE;   // (Claude di Manu) da 450 m la manovra la fa lei
+        const int32 Cap=Fleet ? Fleet->FindCapitalNear(Pos,45000.f,true) : INDEX_NONE;   // (Claude di Manu) da 450 m la manovra la fa lei
         if (Cap>=0)
         {
             Throttle=0.f; Vel=FVector::ZeroVector; bAutopilot=false; bHyper=false;

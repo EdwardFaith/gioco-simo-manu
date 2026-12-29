@@ -66,6 +66,7 @@ struct FEyeAvatarIn
 };
 
 #include "Terra/EyeAlive.h"
+#include "UObject/StrongObjectPtr.h"
 
 class EYEINTHESKY_API FEyeAvatar
 {
@@ -158,7 +159,8 @@ private:
 	void LoseFX(USceneComponent* Limb, bool bArm);
 	/** (Claude di Simo) I GUSCI: intero e' il corpo bello, colpito perde quel pezzo e sotto c'e' la rovina. Broken = il modello che prende il suo
 	 *  posto (nessuno: il pezzo sparisce e si vede quello che copriva). */
-	struct FShell { UStaticMeshComponent* C = nullptr; UStaticMesh* Full = nullptr; UStaticMesh* Broken = nullptr; uint8 Bits = 0; bool bUnder = false; };   // bUnder: al contrario, si vede solo a guscio rotto
+	// (Claude di Manu) Full e Broken si tengono stretti: il modello che in quel momento non e' addosso non lo usa nessuno, la pulizia della memoria lo buttava e al primo colpo il gioco si chiudeva
+	struct FShell { UStaticMeshComponent* C = nullptr; TStrongObjectPtr<UStaticMesh> Full, Broken; uint8 Bits = 0; bool bUnder = false; };   // bUnder: al contrario, si vede solo a guscio rotto
 	TArray<FShell> Shells;
 	uint8 ShownBare = 0;
 	bool bBareKnown = false;

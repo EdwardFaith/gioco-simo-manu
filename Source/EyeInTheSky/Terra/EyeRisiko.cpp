@@ -20,6 +20,7 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraFX.h"
 #include "Terra/EyeSfx.h"
+#include "Terra/EyeAncients.h"
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
 #include "Engine/World.h"
@@ -179,7 +180,7 @@ int32 EyeConquest::Siege(const UObject* Ctx, int32 City, int32 Side, int32& Done
 {
 	Done = Total = 0;
 	const FLayout* L = Get(Ctx);
-	if (const EyeFrontline::FGraph* FG = EyeFrontline::Graph(Ctx))
+	if (const EyeFrontline::FGraph* FG = EyeFrontline::On(Ctx) ? EyeFrontline::GraphOf(Ctx, City) : nullptr)
 	{
 		// (Claude di Simo) la Conquista: un punto collegato alla volta, il palazzo e' un punto come gli altri
 		if (City != FG->City) { return 0; }
@@ -272,7 +273,7 @@ void AEyeWar::UpdateSupply(FEyeNetConquest& S)
 			Perks |= 1 << (int32)L->Cities[c].Bonus;
 		}
 		for (int32 Pl = 0; Pl < SystemCount; ++Pl) { if (Pl != HomePlanet(F) && PlanetOwner(this, Pl) == F) { Perks |= 1 << (16 + PlanetPower(Pl)); } }
-		S.Perks[F] = Perks | EyeMoons::PerksOf(this, F) | EyePrizes::PerksOf(this, F);   // (Claude di Simo) e i bonus delle lune e degli obiettivi dei pianeti
+		S.Perks[F] = Perks | EyeMoons::PerksOf(this, F) | EyePrizes::PerksOf(this, F) | EyeAncients::PerksOf(this, F);   // (Claude di Simo) e i bonus delle lune e degli obiettivi dei pianeti
 	}
 	for (int32 c = 0; c < NC; ++c)
 	{
@@ -549,7 +550,7 @@ void AEyeWar::TakeCity(FEyeNetConquest& S, int32 City, int32 Side)
 	for (int32 p = CI.FirstPoint; p < CI.FirstPoint + CI.NumPoints; ++p) { if (S.Owners[p] != Side) { SetPointOwner(S, p, Side); if (bFought) { DropShield(S, p, Side, nullptr); } } }
 	if (Was != Side)
 	{
-		if (S.Cores.IsValidIndex(City)) { S.Cores[City] = bFought ? 0 : 100; CoreHPF.Remove(City); }   // il nucleo nuovo lo fanno gli operai di chi l'ha presa
+		if (S.Cores.IsValidIndex(City)) { S.Cores[City] = 100; CoreHPF.Remove(City); if (bFought) { NewCore(S, City, Side); } }   // dove si e' combattuto il nucleo nuovo lo costruisce chi l'ha presa
 		S.Garrison[City * Sides + Was] = 0;
 		if (S.Walls.IsValidIndex(City)) { S.Walls[City] = 0; }
 		if (Side < 3 && S.Goods.IsValidIndex(Side)) { S.Goods[Side] = FMath::Min(S.Goods[Side] + 60, MaxGoods); }

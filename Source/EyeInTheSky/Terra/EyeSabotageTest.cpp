@@ -75,7 +75,7 @@ void AEyeWar::SabotageTest(float Dt, AEyeSurvivor* Me)
 		FParse::Value(FCommandLine::Get(), TEXT("EyeSabotaggioStile="), Style);
 		for (int32 c = 0; c < L->Cities.Num(); ++c)
 		{
-			if (IsFriendly(this, c, F) || (Style >= 0 && CityGovernor(this, c) != Style) || S.Cores[c] != 100) { continue; }
+			if (IsFriendly(this, c, F) || (Style >= 0 && CityGovernor(this, c) != Style) || S.Cores[c] != 100 || !HasCore(this, c)) { continue; }
 			const double D = FVector::DistSquared2D(Me->GetActorLocation(), L->Cities[c].Center());
 			if (D < Best) { Best = D; City = c; }
 		}

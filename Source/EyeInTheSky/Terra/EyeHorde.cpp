@@ -681,14 +681,15 @@ void AEyeHorde::Commander(int32 City, float Dt)
 		else
 		{
 			// L'ONDATA: dal bordo della battaglia, dalla parte della loro citta' piu' vicina; chi arriva dallo spazio scende in capsula
-			const FVector Dir = s < 3 && EyeFrontline::On(this) ? (EyeFrontline::ForwardBase(this, s) - Center).GetSafeNormal2D() : War->ArrivalDir(City, s);
+			const FVector Fwd = s < 3 && EyeFrontline::On(this) ? EyeFrontline::ForwardBase(this, s, City) : FVector::ZeroVector;   // (Claude di Manu) l'incrociatore a terra, o la trincea piu' avanti
+			const FVector Dir = !Fwd.IsZero() ? (Fwd - Center).GetSafeNormal2D() : War->ArrivalDir(City, s);
 			const FVector Side2(-Dir.Y, Dir.X, 0.f);
 			bool bOnPlanet = false;
 			for (int32 c : L->PlanetCities[CI.Planet]) { if (c != City) { int32 N[Sides]; CityShares(this, c, N); bOnPlanet |= N[s] > 0; } }
 			const bool bDrop = !bOnPlanet || (WaveTroops > 0 && FMath::FRand() < 0.35f);
 			// (Claude di Manu) nella guerra infinita i rinforzi partono dalla trincea piu' avanti che si e' presa (se no dal campo)
-			const bool bTrench = s < 3 && EyeFrontline::On(this);
-			const float Edge = bTrench ? FVector::Dist2D(EyeFrontline::ForwardBase(this, s), Center) + 900.f : CI.Radius() + (bDrop ? 1500.f : 5000.f);
+			const bool bTrench = !Fwd.IsZero();
+			const float Edge = bTrench ? FVector::Dist2D(Fwd, Center) + (EyeFrontline::Lines(this, s, City) > 0 ? 900.f : -900.f) : CI.Radius() + (bDrop ? 1500.f : 5000.f);
 			for (int32 k = 0; k < Squ; ++k)
 			{
 				const float Lat = (k - (Squ - 1) * 0.5f) * (bDrop ? 1800.f : 1100.f);
