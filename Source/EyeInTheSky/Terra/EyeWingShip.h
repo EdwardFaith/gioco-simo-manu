@@ -120,6 +120,8 @@ public:
 	/** (Claude di Manu) Il salto nella battaglia: qui, con questa prua e questa velocita', al comando di chi e' seduto. */
 	void JumpTo(const FVector& P, float Yaw, float Speed) { Pos = P; Rot = FRotator(0.f, Yaw, 0.f); Vel = Rot.Vector() * Speed; Throttle = Speed; bHyper = bAutopilot = bComing = false; HelmYaw = Yaw; HelmPitch = 0.f; bHelmInit = true; ApplyTransform(); SendNet(0.f, true); }
 	void Heal() { Hull = 100.f; Shield = 100.f; }
+	/** (Claude di Manu) il filmato del decollo della campagna: la nave sta qui, girata cosi', coi motori che spingono. */
+	void StoryPose(const FVector& P, const FRotator& R, const FVector& V) { if (bLanded) { TakeOff(); } Pos = P; Rot = R; Vel = V; Throttle = V.Size(); bHyper = bAutopilot = bComing = false; HelmYaw = R.Yaw; HelmPitch = R.Pitch; bHelmInit = true; ApplyTransform(); }
 	void DebugFly(const FVector& V) { Vel = V; Throttle = V.Size(); Rot = V.Rotation(); HelmYaw = Rot.Yaw; HelmPitch = Rot.Pitch; bHelmInit = true; bAutopilot = true; ApplyTransform(); }
 	/** -EyeLandTest: la nave personale atterra su una torre (la schiaccia), riparte; poi il megazord si posa. */
 	static void UpdateLandTest(AEyeTerraBase* Base);

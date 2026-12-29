@@ -1,5 +1,6 @@
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeCruiserTown.h"
+#include "Terra/EyeDeepCity.h"
 #include "Terra/EyeTerraStamp.h"
 #include "Math/RandomStream.h"
 #include "Terra/EyeBarracksPlan.h"
@@ -855,6 +856,7 @@ namespace EyeTerra
 		H = FMath::Lerp(H, WaterLevel + 2.5f + Fbm(X / 40.f, Y / 40.f, 2, 7.7f) * 3.f, SwampW * 0.85f);
 		H += DesertW * (FMath::Sin(X / 23.f + Fbm(X / 90.f, Y / 90.f, 2, 3.3f) * 4.f) * 3.5f + 3.f);
 
+		if (EyeDeep::Lift(X, Y, H, Flat, MM) > 0.f) { S.MountainMask = MM; }   // (Claude di Manu) la montagna sopra la citta' sepolta (solo in campagna)
 		// --- (Claude di Manu) LA CITTA' INFINITA: strade e palazzi dappertutto, tranne sulle montagne vere, nel mare del bordo e
 		// dove la lava passa. Nelle zone CROLLATE il terreno del pianeta (dune, neve, bosco, crateri) ha sepolto le strade.
 		{
@@ -2110,6 +2112,7 @@ namespace EyeTerra
 			}
 		}
 		EyeBase::Stamp(St, X0, Y0, *this);   // (Claude di Manu) le caserme della guerra, sopra a tutto il resto
+		EyeDeep::Stamp(*this, Out, X0, Y0);   // (Claude di Manu) la citta' sepolta della campagna
 		if (OutSamples)
 		{
 			FMemory::Memcpy(OutSamples, Samples, sizeof(Samples));

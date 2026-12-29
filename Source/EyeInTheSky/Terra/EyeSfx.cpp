@@ -9,6 +9,7 @@
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeTerraSky.h"
 #include "Terra/EyeVoxelWorld.h"
+#include "Terra/EyeDeepCity.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AudioMixerBlueprintLibrary.h"
@@ -389,6 +390,7 @@ void UEyeSfx::UpdateRoom()
 	else if (Space > 0.6f) { Is = EEyeRoom::Vuoto; }
 	else { Is = Walls >= 5 && Mean < 3200.f ? EEyeRoom::Strada : EEyeRoom::Aperto; }
 	if ((Is == EEyeRoom::Stanza || Is == EEyeRoom::Sala) && Raw * 2 > Walls + Roof) { Is = EEyeRoom::Grotta; }
+	if ((Is == EEyeRoom::Aperto || Is == EEyeRoom::Strada) && EyeDeep::Inside(AEyeVoxelWorld::ToVoxel(L))) { Is = EEyeRoom::Grotta; }   // (Claude di Manu) la citta' sepolta della campagna: la volta e' a 50 m, i raggi non ci arrivano
 	// si cambia solo se lo dice due volte di fila: sulla soglia di un portone l'eco non deve andare e venire
 	if (Is == Guess || Heard == EEyeRoom::Num) { Room = Is; }
 	Guess = Is;

@@ -1,6 +1,7 @@
 // EYE IN THE SKY - il menu (vedi EyeMenu.h)
 #include "Net/EyeMenu.h"
 #include "Terra/EyeTraining.h"
+#include "Terra/EyeStory.h"
 #include "Terra/EyePad.h"
 #include "Rendering/DrawElements.h"
 #include "Widgets/SLeafWidget.h"
@@ -537,9 +538,9 @@ void SEyeMenu::ShowPage(EPage P)
 		EyeFrontline::SetWanted(false);   // la guerra normale, non il fronte
 		UseFaction(false);
 		// CONTINUA (il tuo personaggio e i progressi salvati) e NUOVA CAMPAGNA (da capo)
-		if (HasProgress())
+		if (EyeStory::HasSave())   // (Claude di Manu) i progressi di prima non contano piu': si comincia dal risveglio
 		{
-			Add(Button(LOCTEXT("Cont", "CONTINUA"), [this]() { Resume(); }));
+			Add(Button(LOCTEXT("Cont", "CONTINUA"), [this]() { SetSetting(TEXT("CampFaction"), 0); UseFaction(false); Resume(); }));
 			Add(Button(LOCTEXT("New", "NUOVA CAMPAGNA"), [this]() { ShowPage(EPage::ConfirmNew); }));
 		}
 		else

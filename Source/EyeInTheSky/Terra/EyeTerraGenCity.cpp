@@ -7,6 +7,7 @@
 // Le citta' da conquistare (WarCities) sono i suoi DISTRETTI: stanno sulla stessa griglia di strade e usano gli stessi
 // palazzi (StampBuildingColumn). Fra un distretto e l'altro riempie tutto SprawlLot: lotti da 64 voxel.
 // Dove la citta' e' CROLLATA (FColumnSample::Collapsed) dune, neve e boschi la coprono; sott'acqua ci sono i quartieri affondati.
+#include "Terra/EyeDeepCity.h"
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraStamp.h"
 #include "Terra/EyeUnderground.h"
@@ -494,8 +495,17 @@ namespace EyeTerra
 	static FRWLock GSprawlLock;
 	static TMap<uint64, FSprawlLot> GSprawl;
 
+	void FGenerator::ForgetLots() { FWriteScopeLock WL(GSprawlLock); GSprawl.Reset(); }
+	void FGenerator::DeepStreets(uint8* Out, int32 X0, int32 Y0, FColumnSample* Samples) const
+	{
+		PaveSprawl(X0, Y0, Samples);
+		for (int32 i = 0; i < ChunkSize * ChunkSize; ++i) { Out[(EyeDeep::Floor - 1) * ChunkSize * ChunkSize + i] = Samples[i].Top; }
+		StampSprawl(Out, X0, Y0, Samples);
+	}
+
 	FSprawlLot FGenerator::SprawlLot(int32 AX, int32 AY) const
 	{
+		if (EyeDeep::Building()) { FSprawlLot D; if (EyeDeep::Lot(AX, AY, D)) { return D; } }   // (Claude di Manu) la citta' sepolta della campagna ha i suoi lotti
 		const uint64 Key = ((uint64)(uint32)(AX + 100000) << 40) ^ ((uint64)(uint32)(AY + 100000) << 16) ^ (uint64)(Seed & 0xFFFF);
 		{
 			FReadScopeLock R(GSprawlLock);
@@ -639,7 +649,7 @@ namespace EyeTerra
 		const uint64 Key = ((uint64)(uint32)(CellX + 100000) << 40) ^ ((uint64)(uint32)(CellY + 100000) << 16) ^ (uint64)(Seed & 0xFFFF);
 		{
 			FReadScopeLock R(GRelicLock);
-			if (const FRelic* Hit = GMegas.Find(Key)) { Out = *Hit; return Out.Kind >= 0; }
+			if (const FRelic* Hit = GMegas.Find(Key)) { Out = *Hit; return Out.Kind >= 0 && !EyeDeep::Covers(Out.X, Out.Y, 90.f); }
 		}
 		FRelic Re;
 		if (StoryTheme(CellX * 12 + 6, CellY * 12 + 6, 12, Seed) == 1)
@@ -667,7 +677,7 @@ namespace EyeTerra
 		const uint64 Key = ((uint64)(uint32)(CellX + 100000) << 40) ^ ((uint64)(uint32)(CellY + 100000) << 16) ^ (uint64)(Seed & 0xFFFF);
 		{
 			FReadScopeLock R(GRelicLock);
-			if (const FRelic* Hit = GRelics.Find(Key)) { Out = *Hit; return Out.Kind >= 0; }
+			if (const FRelic* Hit = GRelics.Find(Key)) { Out = *Hit; return Out.Kind >= 0 && !EyeDeep::Covers(Out.X, Out.Y, 60.f); }
 		}
 		FRelic Re;
 		const uint32 H = Hash(CellX, CellY, Seed ^ 0x9E11Cu);
@@ -719,7 +729,7 @@ namespace EyeTerra
 	void FGenerator::PaveSprawl(int32 X0, int32 Y0, FColumnSample* Samples) const
 	{
 		const int32 Pl = PlanetAt(X0 + ChunkSize / 2);
-		const uint8 Style = CityStyle(Pl);
+		const uint8 Style = EyeDeep::Building() ? 0 : CityStyle(Pl);
 		const float CoverFrom = (Pl == 4 || Pl == 14) ? -0.05f : 0.36f;   // su Gelo e Aurora la neve copre piu' di mezza strada
 		for (int32 ly = 0; ly < ChunkSize; ++ly)
 		for (int32 lx = 0; lx < ChunkSize; ++lx)
@@ -898,12 +908,12 @@ namespace EyeTerra
 		}
 		FStamp St{ Out, X0, Y0 };
 		const FSprawlLot& Me = L[1][1];
-		const uint8 Style = CityStyle(PlanetAt(X0 + ChunkSize / 2));
+		const uint8 Style = EyeDeep::Building() ? 0 : CityStyle(PlanetAt(X0 + ChunkSize / 2));
 		const int32 BX = AX * LP, BY = AY * LP;
 
 		// i cavalcavia (solo i rossi): certe strade, per tutta la loro lunghezza, hanno un'altra strada sopra
-		const bool bOverY = Style == 0 && Hash01(Hash(AX, 71, Seed ^ 0xCA7Au)) < 0.24f && Me.bStreets;
-		const bool bOverX = Style == 0 && Hash01(Hash(AY, 72, Seed ^ 0xCA7Bu)) < 0.24f && Me.bStreets;
+		const bool bOverY = Style == 0 && !EyeDeep::Building() && Hash01(Hash(AX, 71, Seed ^ 0xCA7Au)) < 0.24f && Me.bStreets;
+		const bool bOverX = Style == 0 && !EyeDeep::Building() && Hash01(Hash(AY, 72, Seed ^ 0xCA7Bu)) < 0.24f && Me.bStreets;
 
 		// la quota della strada a mezzeria, riga per riga (Way 0: la strada lungo Y; 1: lungo X). Serve al sottosuolo
 		int32 Mid[2][ChunkSize];

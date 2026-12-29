@@ -470,7 +470,35 @@ def ascensore():
     return p
 
 
-SALA = {"RIS_Ascensore": ascensore, "RIS_Rack": lambda: rack_sala(False), "RIS_RackRotto": lambda: rack_sala(True), "RIS_Camera": camera, "RIS_Nastro": nastro}
+def leva_base():
+    """Il quadro della corrente: un piedistallo di ghisa con le due lame di rame, 100 cm. Origine a terra, si tira stando dal lato -X. Il perno della leva sta a (0, 0, 88)."""
+    p = Pezzo(); G = Mat((0.55, 0.36, 0.03), 0.55, 0.2, edge=(0.2, 0.17, 0.12), var=0.35, groove=0.5)
+    cuscino(p, GRAF, (0, 0, 5), (62, 74, 10), exp=9); cuscino(p, GRAF_C, (2, 0, 42), (40, 52, 68), exp=8)
+    for k in range(6): box(p, G if k % 2 else GRAF_C, (-19.4, -21 + k * 8.4, 14), (2.0, 8.4, 7), bev=0.15)
+    for s in SY:
+        for x in (-24, 24): cyl(p, CROMO, (x, s * 30, 9), (x, s * 30, 13), 3.0, None, 6)
+        cuscino(p, C.RUGGINE, (0, s * 17, 84), (30, 5, 26), exp=5); cyl(p, CROMO, (0, s * 13, 88), (0, s * 23, 88), 4.6, None, 22); cyl(p, OTTONE, (0, s * 22, 88), (0, s * 24.5, 88), 2.6, None, 6)
+        for x in (-15, 17): cuscino(p, CERA_S, (x, s * 9, 78), (8, 9, 9), exp=5); box(p, RAME, (x, s * 9, 85), (3.0, 1.2, 9), bev=0.15); box(p, RAME, (x, s * 11.4, 85), (3.0, 1.2, 9), bev=0.15)
+    box(p, CERA_S, (-19.5, 0, 56), (1.6, 34, 20), bev=0.2); box(p, VETRO, (-20.6, -7, 58), (1.2, 14, 11), bev=0.2); box(p, SEGNO, (-21.4, -7, 57), (0.4, 0.6, 8), rot(0, 0), bev=0.05)
+    for k in range(3): cyl(p, (SPINA, AMBRA, SPINA)[k], (-20.4, 5 + k * 5, 60), (-22.2, 5 + k * 5, 60), 1.7, None, 16)
+    for k in range(4): box(p, GRAF_C, (-20.7, 3 + k * 4, 51), (1.0, 2.6, 2.0), bev=0.15)
+    for k in range(7): a = V(20, -18 + k * 6, 30 + (k % 3) * 8); tube(p, CAVI[k % 5], [a, a + V(14, 0, -6), V(30 + k % 3 * 3, -20 + k * 7, 4), V(46, -26 + k * 9, 1.4)], 1.7, None, 9, 26)
+    return p
+
+
+def leva():
+    """La leva: origine sul perno, il manico va in su (+Z) per 66 cm, con la barra da stringere a due mani. Rosso consumato."""
+    p = Pezzo(); R_ = Mat((0.42, 0.035, 0.025), 0.5, 0.15, edge=(0.30, 0.26, 0.22), var=0.35, groove=0.4)
+    cyl(p, GRAF, (0, -12, 0), (0, 12, 0), 5.2, None, 28)
+    for s in SY: box(p, RAME, (0, s * 10.2, 0), (34, 1.6, 6), bev=0.25); tube(p, GRAF_C, [(0, s * 9, 0), (0, s * 9.5, 26), (0, s * 12, 48), (0, s * 13, 60)], 2.0, 1.7, 14, 22)
+    box(p, GRAF_C, (0, 0, 24), (2.4, 19, 3), bev=0.2); box(p, OTTONE, (0, 0, 40), (1.4, 22, 5), bev=0.2)
+    cyl(p, R_, (0, -15.5, 61), (0, 15.5, 61), 2.35, None, 26)
+    for y in np.linspace(-13, 13, 14): band_ring(p, GRAF, (0, y, 61), 2.5, 0.5, 0.25, rot(0, 0, 90), 26)
+    for s in SY: ball(p, CROMO, (0, s * 16, 61), 3.0, seg=18, ring=12)
+    return p
+
+
+SALA = {"RIS_LevaBase": leva_base, "RIS_Leva": leva, "RIS_Ascensore": ascensore, "RIS_Rack": lambda: rack_sala(False), "RIS_RackRotto": lambda: rack_sala(True), "RIS_Camera": camera, "RIS_Nastro": nastro}
 TRI = {"Busto": 34000, "GuscioPetto": 24000, "GuscioSchiena": 30000, "Testa": 18000, "GuscioTesta": 30000, "TeloS": 7000, "TeloD": 7000}
 TRI_FP = dict(Braccio=18000, Omero=9000, Palmo=11000, Dito=2600, Punta=2600, Pollice=3000)
 
@@ -483,6 +511,7 @@ def main():
         def scatta(p, nome, look, dist, yaw, pitch, size=(620, 760), ao=5): clear(); finish(p, ao, ao_dist=20.0, salto=6); o = IB.to_obj(p, nome); o.data.materials.append(IB.mat_foto()); IB.photo(os.path.join(fo, nome + ".png"), look, dist, yaw=yaw, pitch=pitch, size=size, samples=24); print("FOTO", nome, flush=True)
         passo = {"spalla": ((14, 0, 8), (-12, 0, -8)), "gomito": (30, 46), "anca": ((14, 0, 0), (-10, 0, 0)), "ginocchio": (-10, -16), "collo": (-4, 12, 0)}
         for n, f in (("davanti", lambda: scatta(tutto(True, passo), "Eroe_davanti", (0, 0, 92), 330, 24, 4)), ("dietro", lambda: scatta(tutto(True, passo), "Eroe_dietro", (0, 0, 92), 330, 208, 8)), ("nudo", lambda: scatta(tutto(False, passo), "Eroe_nudo", (0, 0, 92), 330, 24, 4)),
+                     ("leva", lambda: scatta(Pezzo().join(leva_base()).join(leva(), rot(38), (0, 0, 88)), "Leva", (0, 0, 74), 320, 205, 12, (620, 700))),
                      ("ascensore", lambda: scatta(ascensore(), "Ascensore", (0, 0, 90), 620, 32, 16, (760, 640))),
                      ("viso", lambda: scatta(tutto(True, passo), "Eroe_viso", (0, 0, 150), 175, 20, 2, (760, 760))), ("relitto", lambda: scatta(relitto(), "Eroe_relitto", (30, 0, 42), 380, 40, 14, (860, 620))),
                      ("sala", lambda: scatta(Pezzo().join(rack_sala(False), None, (0, -40, 0)).join(rack_sala(True), None, (0, 40, 0)).join(camera(), None, (90, 0, 230)).join(nastro(), None, (110, 0, 0), 2.0), "Sala", (20, 0, 110), 620, 28, 8, (860, 760)))):

@@ -11,6 +11,8 @@
 //    Dentro, il nucleo di cristallo.
 //  - METRO: una scala che scende sotto l'incrocio, una sala piastrellata, i
 //    binari, le bancarelle dei mercanti.
+#include "Terra/EyeDeepCity.h"
+#include "Misc/ScopeExit.h"
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeTerraStamp.h"
 #include "Terra/EyeUnderground.h"
@@ -436,6 +438,7 @@ namespace EyeTerra
 	void FGenerator::PlacesNear(int32 X, int32 Y, int32 Radius, TArray<FPlace>& Out) const
 	{
 		Out.Reset();
+		ON_SCOPE_EXIT { if (Out.Num()) { Out.RemoveAll([](const FPlace& P) { return EyeDeep::Covers(P.Center.X, P.Center.Y, P.Radius + 20.f); }); } };   // (Claude di Manu) niente avamposti sopra la citta' sepolta
 		auto Near = [X, Y, Radius](const FPlace& P) { return FVector2f(P.Center.X - X, P.Center.Y - Y).Size() < Radius + P.Radius; };
 		if (IsMoon(PlanetAt(X)))
 		{

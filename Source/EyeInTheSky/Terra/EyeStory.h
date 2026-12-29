@@ -2,7 +2,7 @@
 // Chi sei: una coscienza del 2026, spenta nel 2031, che si risveglia nei server di una citta' sepolta e prende il corpo di un rottame. NON hai una classe e
 // NON stai con nessuna fazione: tutte ti sparano. Con te c'e' solo B-E-P-E (Terra/EyeBepe), che ti sveglia, ti ripara, ti segue e parla.
 // Per adesso c'e' il risveglio fino alla navetta rubata (Terra/EyeAwakening.cpp): dialoghi con le risposte (Terra/EyeTalk), il braccio con la
-// palla di fuoco, il fucile trovato nella sala, il sergente dell'Occhio, la pista. L'esercito tuo viene dopo.
+// palla di fuoco, il fucile che fa da stampella, la citta' sepolta coi Seguaci, la basetta (Terra/EyeDescent.cpp). L'esercito tuo viene dopo.
 // Si ricorda passo, registrazioni e nome scelto (impostazioni EyeInTheSky: StoriaCapitolo...); NUOVA CAMPAGNA ricomincia.
 // Aggancio: EyeTraining (Tick, Active, GetGoal, GetPanel passano di qui), AEyeSurvivor (Input, StoryKit), AEyeTerraHUD::DrawStory,
 // AEyeTerraEnemy::IsHostileTo e i controlli "stessa fazione" (SideOf). Prova: -EyeFaction=0 -EyeRisveglioTest (foto EyeRisveglio_*), -EyeStoriaDa=<100+passo>.
@@ -20,6 +20,11 @@ namespace EyeStory
 	void Tick(AEyeSurvivor* P, float Dt);
 	/** La storia tiene il gioco: niente altre missioni, niente ragno che parla. */
 	bool Active();
+	/** C'e' una campagna cominciata (con questa versione: quelle vecchie ricominciano dal risveglio)? Per il menu. */
+	bool HasSave();
+	/** La musica della scena (Terra/EyeMusic). Off: non c'e' la campagna, sceglie lui come sempre. */
+	enum class EMusic : uint8 { Off, Hush, Under, Rise, Huge, Fly };
+	EMusic Music();
 	/** Questo corpo e' quello del protagonista (campagna da soli). */
 	bool Hero(const AActor* Owner);
 	/** Dove andare adesso, e il riquadro. */

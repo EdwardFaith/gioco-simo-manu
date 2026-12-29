@@ -1,5 +1,6 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeCruiserTown.h"
+#include "Terra/EyeDeepCity.h"
 #include "Terra/EyeCityShield.h"
 #include "Terra/EyePlanetSky.h"
 #include "Terra/EyeLamps.h"
@@ -1040,6 +1041,7 @@ void AEyeVoxelWorld::BeginPlay()
 	Super::BeginPlay();
 	Gen.Seed = (uint32)Seed;
 	EyeBase::Reset();   // (Claude di Manu) le caserme come all'inizio della guerra: poi le mette a posto chi ospita
+	EyeDeep::Clear(); FGenerator::ForgetLots();   // la citta' sepolta c'e' solo se la campagna la accende
 	VoxelMaterial = EyeAssets::Material(TEXT("M_Voxel"));
 	FarMat = UMaterialInstanceDynamic::Create(EyeAssets::Material(TEXT("M_PlanetSurface")), this);
 	FarNear->SetMaterial(0, FarMat);
@@ -2386,6 +2388,7 @@ void AEyeVoxelWorld::UpdateColumns(double Now)
 		return false;
 	};
 
+	Focus = EyeDeep::Pull(Focus);   // (Claude di Manu) la citta' di sotto della campagna si carica tutta
 	const FIntPoint Center(FloorDiv(FMath::FloorToInt(Focus.X / VoxelSize), ChunkSize), FloorDiv(FMath::FloorToInt(Focus.Y / VoxelSize), ChunkSize));
 	for (const FIntPoint& O : Offsets)
 	{
@@ -2620,7 +2623,7 @@ void AEyeVoxelWorld::UpdateFar(double Now)
 	if (!bSuspended)
 	{
 		const FIntVector FV = ToVoxel(Focus);
-		const bool bDryPit = IsMoon(PlanetAt(FV.X)) || Focus.Z < WaterLevel * VoxelSize + 120.0 && !EyePlanetRules::IsSea(this, this, FV.X, FV.Y);
+		const bool bDryPit = IsMoon(PlanetAt(FV.X)) || Focus.Z < WaterLevel * VoxelSize + 120.0 && !EyePlanetRules::IsSea(this, this, FV.X, FV.Y) && !EyeDeep::Covers(FV.X, FV.Y);
 		if (Water->IsVisible() == bDryPit) { Water->SetVisibility(!bDryPit); }
 	}
 }

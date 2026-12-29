@@ -112,34 +112,40 @@ Stessa mappa e stesse rovine, ma la guerra resta fra le tre fazioni. La tua ribe
 2. Ti sei svegliato per caso, o qualcuno ha voluto riaccenderti?
 3. Come ti chiami?
 
-# PARTE 3 - COM'E' NEL GIOCO (29 dicembre 2026, sera)
+# PARTE 3 - COM'E' NEL GIOCO (30 dicembre 2026): IL PRIMO CAPITOLO
 
-**Correzioni di Manu (valgono piu' di quello che c'e' scritto sopra):**
-- In campagna **non hai una classe** e **non stai con nessuna fazione**: nemmeno con i Seguaci. All'inizio non sei di nessuno, e tutte ti sparano.
-- Ti sveglia **B-E-P-E**, un robottino su una ruota: ti ripara, ti monta il braccio, ti segue, e gli puoi parlare e fare domande come in Fallout.
-- Il **fucile lo trovi tu** nella sala dove ti svegli: non te lo da' nessuno.
-- Per adesso la campagna finisce quando **rubi una navetta**. Dopo il gioco sara' costruirsi il proprio esercito: non e' ancora da fare.
+**Quello che ha deciso Manu (vale piu' di quello che c'e' scritto sopra):**
+- La campagna parte **sempre dal risveglio**. Nessun salvataggio porta piu' in una capitale.
+- Ti svegli **sottoterra, in una citta' abbandonata e gigantesca**. Niente Fnord, qui.
+- In campagna **non hai una classe** e **non stai con nessuna fazione**.
+- **B-E-P-E ti da' il fucile da usare come stampella.** Poi ti offre un braccio: lo prendi, o lo mandi via. Se lo mandi via ti segue lo stesso.
+- B-E-P-E e' guidato **da lontano da qualcuno**, e non ti dice chi e'. *(Chi e' davvero lo sa Manu: non scriverlo nel gioco.)*
+- I **Seguaci dell'Occhio** sono robot che non capiscono niente: ci parli, gli puoi mentire, ma poi fanno il **protocollo di istruzione** e distruggono ogni forma di vita.
+- Si esce **come si vuole**, si distrugge la loro basetta in superficie, si prende la nave. Li' comincia il gioco, con B-E-P-E che ti racconta qualcosa.
+- Costruirsi l'esercito viene dopo: non e' ancora da fare.
 
-La campagna parte da NUOVA CAMPAGNA, si gioca da soli, e si ricorda passo, registrazioni e nome scelto. Chi aveva gia' una partita e preme CONTINUA
-non viene spostato. Codice: `Terra/EyeStory.*` (comandi, salvataggi, schermo), `Terra/EyeAwakening.cpp` (il percorso), `Terra/EyeTalk.*` (i dialoghi),
-`Terra/EyeBepe.*` (il robottino), `Terra/EyeFireBall.*`.
+Si gioca da soli. Si ricorda passo, registrazioni, nome, braccio, armi prese. Codice: `Terra/EyeStory.*` (comandi, salvataggi, schermo), `Terra/EyeAwakening.cpp`
+(il risveglio), `Terra/EyeDescent.cpp` (citta', vie d'uscita, base, nave), `Terra/EyeDeepCity.*` (il posto), `Terra/EyeTalk.*` (i dialoghi), `Terra/EyeShots.*` (le riprese),
+`Terra/EyeDoll.*` e `Terra/EyeStoryHands.*` (il corpo e le mani nelle scene), `Terra/EyeBepe.*` (il robottino).
 
-1. **Nel muro.** Schermo nero: "C'E' QUALCUNO?". Risponde B-E-P-E, che ti cerca nelle telecamere una per una. Sopra si combatte, il soffitto cede, torna la
-   corrente, e lui ha un corpo pronto: entri nel rottame.
-2. **La riparazione.** Apri gli occhi e lui ti sta saldando il petto. Primo dialogo: chi sei, chi sono, dove siamo, e che nome ti dai.
-3. **Il banco.** Ti manca il braccio sinistro. Te ne monta uno preso a un soldato: dentro c'e' la **palla di fuoco**, l'unico potere che hai.
-4. **Il fucile** e' li' accanto, sulla cassa. La porta e' crollata: la bruci.
-5. **Il corridoio** con le finestre sulla terra, tre registrazioni, e **la casa di B-E-P-E** (il muro dei giorni, la lampada riparata trenta volte).
-6. **La piazza sepolta**: i ragni, poi dal soffitto cade una pattuglia dell'Occhio. Il sergente non sa che cosa sei: niente numero, niente bandiera.
-   Tregua finche' arrivano la nidiata e la madre. Poi ti vuole arruolare: puoi rifiutare (e si combatte) o mentire.
-7. **L'ascensore** risale gli strati fino a oggi. Fuori, la guerra eterna in fondo alla pianura.
-8. **La pista**: la navetta del sergente, una sentinella di guardia da novemila anni. La convinci con una bugia, le dici la verita', o spari.
-   B-E-P-E apre la navetta mentre lo difendi. Sali e parti: sei libero, di nessuno.
+1. **Nel muro.** Schermo nero: "C'E' QUALCUNO?". B-E-P-E ti cerca nelle telecamere della sala dei server, una per una. Sopra qualcuno trivella: il soffitto cede,
+   partono le luci d'emergenza, e lui ha un corpo pronto. Entri nel rottame.
+2. **Gli occhi.** Lui ti sta saldando il petto. Alzi la mano, muovi le dita. Primo dialogo: chi sei, chi sono, dove siamo, che nome ti dai.
+3. **La stampella.** Torna trascinando un fucile: "la parte che morde va in giu'". Lo afferri tu. La prima volta la gamba cede, la seconda ti alzi. Zoppichi.
+4. **Il braccio.** Te lo porta. Puoi chiedergli di chi era, non fidarti, dirgli di andarsene. Se lo prendi ti salda anche la gamba, e il bastone torna un fucile:
+   dentro il braccio c'e' la **palla di fuoco**. Se non lo vuoi, la gamba si riprende da sola camminando. Lo puoi chiedere anche dopo.
+5. **La porta** e' crollata: fuoco, colpi, o le macerie spostate a mano.
+6. **La leva.** Nella sala di controllo ridai la corrente. Le serrande salgono e **la citta' di sotto si accende**, un faro alla volta.
+7. **La citta'.** Sei libero. In fondo c'e' il Pozzo, l'unico buco da cui entra il giorno. Squadre di Seguaci: l'istruttore 7 sul viale, l'istruttore 3 che insegna a un muro,
+   il sergente davanti all'ascensore. Verita', bugia, o spari per primo. Chi cade lascia la sua arma.
+8. **Si esce** dal **Pozzo** (l'ascensore: gli menti o te lo prendi), dalla **torre** (in cima la terra e' sottile), dal **parcheggio** (la rampa e' franata, ma accanto c'e' un
+   gasometro), o **scavando** dove si vuole: in fondo alla scala c'e' un piccone.
+9. **La basetta.** Generatore, antenna (finche' c'e' chiama rinforzi), serbatoio. Se hai mentito al sergente ti danno trenta secondi di benvenuto. Poi salta tutto.
+10. **La nave.** B-E-P-E la apre mentre tieni il varco. In volo parla la radio, e non e' piu' la voce del robottino: ti dice che lo guida lui, da lontano, e poco altro.
 
-- **Quello che hai**: il fucile, il braccio con la palla di fuoco, la navetta. Niente granate, siringhe, classi, jetpack o altri poteri.
+- **Quello che hai**: il fucile, il braccio con la palla di fuoco (se lo vuoi), le armi che prendi, la nave. Niente granate, siringhe, classi, jetpack o altri poteri.
 - **B-E-P-E** ti ricuce quando sei ferito e ti rifa' i colpi quando finiscono. Non combatte.
-- **Chi sei**: il corpo e' un manutentore di sala di ceramica rotta e cavi, fatto solo per la campagna. Gli manca il braccio finche' non te lo montano.
-- **Morire**: la coscienza salta in un altro rottame, li' vicino.
+- **Morire**: la coscienza salta in un altro rottame, nell'ultimo posto tranquillo dove sei stato.
 
-**Messi da parte** (il codice non c'e' piu', le idee restano): i capitoli Soldato e Disertore, dove l'Occhio ti credeva uno dei suoi. Il nido, La flotta,
-Gli archivi, La porta restano da ripensare intorno all'esercito.
+**Messi da parte** (il codice non c'e' piu', le idee restano): la piazza dei ragni con la madre, la casa di B-E-P-E, la sentinella della pista, i capitoli Soldato e Disertore.
+Il nido, La flotta, Gli archivi, La porta restano da ripensare intorno all'esercito.

@@ -6,6 +6,7 @@
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeBeast.h"
 #include "Terra/EyeMoons.h"
+#include "Terra/EyeStory.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeTerraEnemy.h"
@@ -19,7 +20,7 @@
 
 namespace
 {
-	const TCHAR* const TrackName[] = { TEXT("mus_calma_0"), TEXT("mus_calma_1"), TEXT("mus_calma_2"), TEXT("mus_lotta_0"), TEXT("mus_lotta_1"), TEXT("mus_lotta_2"), TEXT("mus_spazio"), TEXT("mus_luna"), TEXT("mus_colosso") };
+	const TCHAR* const TrackName[] = { TEXT("mus_calma_0"), TEXT("mus_calma_1"), TEXT("mus_calma_2"), TEXT("mus_lotta_0"), TEXT("mus_lotta_1"), TEXT("mus_lotta_2"), TEXT("mus_spazio"), TEXT("mus_luna"), TEXT("mus_colosso"), TEXT("mus_sotto"), TEXT("mus_accende") };   // (Claude di Manu) le ultime due: il primo capitolo della campagna (Tools/musica_campagna.py)
 	constexpr float LookEvery = 0.7f;
 	constexpr float FightHold = 9.f;       // la battaglia finisce dopo questo tempo tranquillo
 	constexpr float QuietTime = 60.f;
@@ -45,6 +46,10 @@ int32 UEyeMusic::Choose()
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	const AEyeSurvivor* P = PC ? Cast<AEyeSurvivor>(PC->GetPawn()) : nullptr;
 	if (!P) { return Now; }
+	const EyeStory::EMusic St = EyeStory::Music();   // (Claude di Manu) in campagna decide la scena, non la fazione
+	if (St == EyeStory::EMusic::Hush) { return None; }
+	if (St == EyeStory::EMusic::Rise) { return Rise; }
+	if (St == EyeStory::EMusic::Huge) { return Huge; }
 	const int32 F = FMath::Clamp((int32)P->GetFaction(), 0, 2);
 	const FVector L = P->GetActorLocation();
 	const float Up = AEyeTerraSpace::SpaceAlpha(this);
@@ -85,7 +90,8 @@ int32 UEyeMusic::Choose()
 	if (Heat == 1) { Fight = FMath::Max(Fight, 3.f); }
 	if (HugeLeft > 0.f || Heat == 2) { return Huge; }
 	if (Fight > 0.f) { return Fight0 + F; }
-	if (Up > 0.5f) { return Space; }
+	if (Up > 0.5f || St == EyeStory::EMusic::Fly) { return Space; }
+	if (St == EyeStory::EMusic::Under) { return Under; }
 	if (AEyeTerraSpace::MoonAlpha(this) > 0.5f) { return Moon; }
 	return Calm0 + F;
 }

@@ -50,6 +50,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Terra/EyePlanetSky.h"
+#include "Terra/EyeDeepAir.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/VolumetricCloudComponent.h"
@@ -638,7 +639,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
 	{
 		// lo strato parte dal suolo dove sei (a passi: non a ogni fotogramma)
 		const float FogZ = FMath::Lerp((float)W->GetGen().Sample(FMath::FloorToInt(P.X / VoxelSize), FMath::FloorToInt(P.Y / VoxelSize)).Height * VoxelSize, (float)WaterLevel * VoxelSize, HighUp);
-		if (FMath::Abs(Fog->GetComponentLocation().Z - FogZ) > 250.f) { Fog->SetWorldLocation(FVector(0.f, 0.f, FogZ)); }
+		if (EyeDeepAir::K() < 0.5f && FMath::Abs(Fog->GetComponentLocation().Z - FogZ) > 250.f) { Fog->SetWorldLocation(FVector(0.f, 0.f, FogZ)); }
 	}
 	Fog->SetFogInscatteringColor(FogColor * FogTint);
 	{
@@ -780,6 +781,7 @@ void AEyeTerraDirector::UpdateEnvironment(float Dt, AEyeSurvivor* Player)
             PS.ColorSaturation.W=1.f-0.34f*Panic;
         }
     }
+	EyeDeepAir::Apply(this, Player->GetEye(), Fog, PS, HorizonMat, Dt);   // (Claude di Manu) la citta' sepolta della campagna ha la sua aria (fuori di li' non fa niente)
 
 	// Suoni lontani: campane che nessuno suona, pianti
 	UEyeSfx* S = UEyeSfx::Get(this);

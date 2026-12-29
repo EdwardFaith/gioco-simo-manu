@@ -102,6 +102,7 @@ void AEyeSkyWar::UpdateSalvos(float Dt)
 	// chi spara
 	if (SalvoWait.Num() != Capitals.Num()) { SalvoWait.Init(3.f, Capitals.Num()); }
 	if (!bShip || !Me || Me->bScripted) { return; }
+	if (EyeStory::Music() == EyeStory::EMusic::Fly) { return; }   // la fuga del primo capitolo: ti cercano ancora sotto terra
 	for (int32 i = 0; i < Capitals.Num(); ++i)
 	{
 		const FEyeCapital& C = Capitals[i];

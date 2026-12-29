@@ -501,6 +501,12 @@ namespace EyeTerra
 		/** (Claude di Manu) La citta' infinita dentro una colonna (Terra/EyeTerraGenCity.cpp). */
 		void PaveSprawl(int32 X0, int32 Y0, FColumnSample* Samples) const;
 		void StampSprawl(uint8* Out, int32 X0, int32 Y0, const FColumnSample* Samples) const;
+	public:
+		/** (Claude di Manu) Le strade e i palazzi della citta' sepolta della campagna (Terra/EyeDeepCity.cpp), nella sua copia di lavoro. */
+		void DeepStreets(uint8* Out, int32 X0, int32 Y0, FColumnSample* Samples) const;
+		/** Il posto della campagna si e' acceso o spento: i lotti gia' visti si ricalcolano. */
+		static void ForgetLots();
+	private:
 		/** (Claude di Simo) scava le bombe enormi: tutto quello che sta sopra la conca (palazzi compresi) se ne va. */
 		void CarveBigCraters(uint8* Out, int32 X0, int32 Y0, const FColumnSample* Samples) const;
 		bool CityInCellUncached(int32 CellX, int32 CellY, FCity& Out) const;

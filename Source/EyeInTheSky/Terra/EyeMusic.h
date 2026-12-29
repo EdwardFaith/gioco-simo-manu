@@ -24,7 +24,7 @@ public:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 
 private:
-	enum ETrack { Calm0, Calm1, Calm2, Fight0, Fight1, Fight2, Space, Moon, Huge, Num, None = -1 };
+	enum ETrack { Calm0, Calm1, Calm2, Fight0, Fight1, Fight2, Space, Moon, Huge, Under, Rise, Num, None = -1 };
 	/** Cosa dovrebbe suonare adesso (e quanto e' urgente cambiare). */
 	int32 Choose();
 	void Switch(int32 To);
