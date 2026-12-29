@@ -487,6 +487,30 @@ struct FEyeNetSabotage
 	bool bLive = false;
 };
 
+/** (Claude delle costruzioni) Il costruttore di una fazione al lavoro in un posto (Terra/EyeBuildSite): la gru, il coro, la larva. */
+USTRUCT()
+struct FEyeNetRig
+{
+	GENERATED_BODY()
+
+	/** Il punto della caserma, oppure citta' | AEyeWar::CoreBit. */
+	UPROPERTY() int32 Place = -1;
+	UPROPERTY() uint8 Side = 0;
+	/** I pezzi rotti (un bit ciascuno). */
+	UPROPERTY() uint16 Gone = 0;
+	/** Ha finito, se ne sta andando. */
+	UPROPERTY() bool bAway = false;
+	/** Quando e' arrivato (FEyeNetConquest::Clock): da qui ogni computer sa dov'e' e cosa fa. */
+	UPROPERTY() float Born = 0.f;
+	/** Dove puo' muoversi, misurato da chi ospita (il mondo degli altri puo' non essere ancora caricato): 0 non ancora, 1 tutto il giro, 2 solo un arco. */
+	UPROPERTY() uint8 Way = 0;
+	UPROPERTY() float ArcFrom = 0.f;
+	UPROPERTY() float ArcLen = 0.f;
+	/** I posti dei cantori: dove nel giro e quanto in fuori (-1: dall'alto). */
+	UPROPERTY() TArray<FVector2f> Spots;
+	bool bLive = false;      // solo chi ospita: arrivato in questa partita, non riletto da un salvataggio
+};
+
 USTRUCT()
 struct FEyeNetConquest
 {
@@ -522,6 +546,8 @@ struct FEyeNetConquest
 	UPROPERTY() TArray<uint8> Cores;
 	/** (Claude delle costruzioni) le cariche piantate sui generatori. */
 	UPROPERTY() TArray<FEyeNetSabotage> Sabotages;
+	/** I costruttori al lavoro (Terra/EyeBuildSite). */
+	UPROPERTY() TArray<FEyeNetRig> Rigs;
 	/** (Claude di Manu) LA CONTRAEREA di ogni caserma, 0..100 (0 = distrutta o non c'e': le citta' di sbarco ne hanno una sola).
 	 *  Spara a tutto cio' che vola dei nemici di chi la tiene: navi, capsule, cannoniere, incrociatori. */
 	UPROPERTY() TArray<uint8> Flaks;

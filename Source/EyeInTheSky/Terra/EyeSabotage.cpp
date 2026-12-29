@@ -4,6 +4,7 @@
 #include "Net/EyeNet.h"
 #include "Net/EyeNetTypes.h"
 #include "Terra/EyeBarracksPlan.h"
+#include "Terra/EyeBuildSite.h"
 #include "Terra/EyeConquest.h"
 #include "Terra/EyeFactionHalls.h"
 #include "Terra/EyeFrontline.h"
@@ -303,7 +304,7 @@ void AEyeWar::UpdateSabotage(float Dt, AEyeSurvivor* Me)
 	// un generatore nemico a portata di mano: dove si guarda, oppure ai suoi piedi quando sta troppo in alto (l'aureola)
 	int32 Id = -1;
 	FVector Hit = FVector::ZeroVector, N = -Dir;
-	if (RayBarracks(Eye, Dir, 430.f, Hit, Id, F) && Id >= 0 && (Id & (CoreBit | HeartBit)))
+	if (RayBarracks(Eye, Dir, 430.f, Hit, Id, F) && Id >= 0 && !(Id & EyeBuildSite::RigBit) && (Id & (CoreBit | HeartBit)))
 	{
 		// la parete: tre raggi vicini
 		FVector A, B, C;

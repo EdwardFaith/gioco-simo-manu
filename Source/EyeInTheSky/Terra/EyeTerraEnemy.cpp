@@ -4058,7 +4058,7 @@ void AEyeTerraEnemy::ShellOn(UStaticMeshComponent* C, int32 PartIdx, const TCHAR
 	if (!C || !Parts.IsValidIndex(PartIdx)) { return; }
 	FModelShell S;
 	S.C = C; S.Part = PartIdx;
-	S.Broken = Broken ? EyeAssets::CloseBody(Broken) : nullptr;
+	S.Broken = TStrongObjectPtr<UStaticMesh>(Broken ? EyeAssets::CloseBody(Broken) : nullptr);
 	ModelShells.Add(S);
 }
 
@@ -4151,9 +4151,9 @@ bool AEyeTerraEnemy::BreakShell(int32 PartIdx, const FVector& Dir, float Force)
 		bAny = true;
 		if (FX && bFlower) { FX->Petals(C->Bounds.Origin, 34, PetalColor()); }   // il primo colpo in testa sfoglia la margherita
 		else if (FX) { FX->Debris(C->Bounds.Origin, Main[F], 8, Dir * 160.f + FVector(0.f, 0.f, 200.f), 340.f, 3.5f); if (F == 1) { FX->LightShards(C->Bounds.Origin, 5, FLinearColor(1.f, 0.85f, 0.5f), 240.f); } }
-		if (S.Broken)
+		if (S.Broken.IsValid())
 		{
-			C->SetStaticMesh(S.Broken);
+			C->SetStaticMesh(S.Broken.Get());
 			// i gusci nascono adesso, solo per volare via
 			for (const TCHAR* N : S.Fly) { if (UStaticMeshComponent* G = N ? ModelOn(PartIdx, N, C->GetRelativeLocation(), C->GetRelativeRotation()) : nullptr) { FlingOne(G, G->Bounds.Origin, Dir + FMath::VRand() * 0.5f, FMath::Min(Force, 60.f)); } }
 		}

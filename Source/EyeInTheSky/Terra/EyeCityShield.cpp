@@ -1,5 +1,6 @@
 // EYE IN THE SKY - (Claude di Manu) IL NUCLEO E LO SCUDO DELLA CITTA': le regole in Terra/EyeCityShield.h.
 #include "Terra/EyeCityShield.h"
+#include "Terra/EyeBuildSite.h"
 #include "Core/EyeAssets.h"
 #include "Core/EyeMesh.h"
 #include "Engine/World.h"
@@ -381,10 +382,11 @@ void AEyeWar::CoreTick(FEyeNetConquest& S, int32 City, float Dt)
 	if (Foes > 0 && Push > 0.f) { DamageCore(S, City, FMath::Min(Push, 40.f) * 4.f * Dt, Best); }
 	uint8& G = S.Cores[City];
 	if (G == 100 || Wo[Own] == 0 || Foes > Fi[Own] + 2 || S.Cut.IsValidIndex(City) && S.Cut[City]) { return; }
+	EyeBuildSite::Working(this, S, City | CoreBit, Own);   // (costruzioni) c'e' il costruttore della fazione
 	const bool bBroken = G == 0 || G > 100;
 	float& HP = CoreHPF.FindOrAdd(City, CoreMax * (G > 100 ? G - 100 : G) / 100.f);
 	static const float Fast = FParse::Param(FCommandLine::Get(), TEXT("EyeNucleoTest")) ? 4.f : 1.f;
-	HP += CoreMax / 720.f * FMath::Min(Wo[Own], 16) * Fast * Dt;   // novanta secondi in otto
+	HP += CoreMax / 720.f * FMath::Min(Wo[Own], 16) * Fast * Dt * EyeBuildSite::Pace(S, City | CoreBit);   // novanta secondi in otto
 	if (HP < CoreMax)
 	{
 		const int32 Pc = FMath::FloorToInt(HP / CoreMax * 100.f);

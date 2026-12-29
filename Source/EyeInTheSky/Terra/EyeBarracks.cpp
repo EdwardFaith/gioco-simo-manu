@@ -20,6 +20,7 @@
 #include "Terra/EyeFactionHalls.h"
 #include "Terra/EyeBarracksLook.h"
 #include "Terra/EyeBarracksPlan.h"
+#include "Terra/EyeBuildSite.h"
 #include "Terra/EyeTurretLook.h"
 #include "Terra/EyeSolid.h"
 #include "Terra/EyeSurvivor.h"
@@ -577,6 +578,7 @@ void AEyeWar::Deliver(int32 Point, int32 Side)
 
 void AEyeWar::ServerBarracksHit(int32 Point, float Damage, int32 BySide)
 {
+	if (Point & EyeBuildSite::RigBit) { if (FEyeNetConquest* Sr = BarrState(this)) { EyeBuildSite::ServerHit(this, *Sr, Point, FMath::Min(Damage, 600.f), BySide); } return; }   // (costruzioni) la gru, il coro, la larva
 	if (Point & FieldBit) { AEyeFieldProps::ServerHurt(this, Point & ~FieldBit, FMath::Min(Damage, 600.f), BySide); return; }
 	FEyeNetConquest* S = BarrState(this);
 	if (!S || !S->Owners.Num()) { return; }
@@ -591,6 +593,7 @@ void AEyeWar::ServerBarracksBlast(const FVector& Center, float Radius, float Dam
 	FEyeNetConquest* S = BarrState(this);
 	const FLayout* L = EyeConquest::Get(this);
 	if (!S || !L || S->Owners.Num() != L->Points.Num() || Damage <= 0.f) { return; }
+	EyeBuildSite::ServerBlast(this, *S, Center, Radius, Damage);
 	const int32 City = EyeConquest::CityAt(this, Center, 20000.f);
 	if (City < 0) { return; }
 	const FCityInfo& CI = L->Cities[City];
@@ -688,8 +691,9 @@ void AEyeWar::BuildTick(FEyeNetConquest& S, float Dt)
 			H->CountInRect(Pt.BarracksFeet(), Pt.Half + 300.f, In);
 			for (int32 s = 0; s < Sides; ++s) { if (s != Own) { Foes += In[s]; } }
 			F->Builder = (int8)Own;
+			EyeBuildSite::Working(this, S, p, Own);   // (costruzioni) c'e' il costruttore della fazione
 			if (Foes > Fi[Own] + 2) { continue; }   // i nemici lo fermano, ma se i tuoi soldati attorno sono di piu' si lavora
-			const float Men = FMath::Min(Wo[Own], 16) * Fast;
+			const float Men = FMath::Min(Wo[Own], 16) * Fast * EyeBuildSite::Pace(S, p);
 			// 1) i muri
 			if (S.Barracks[p] < 100)
 			{
@@ -938,6 +942,8 @@ bool AEyeWar::RayBarracks(const FVector& Start, const FVector& Dir, float MaxDis
 	if (Tr >= 0) { OutPoint = Tr | TrenchBit; }
 	const int32 Fld = AEyeFieldProps::Ray(this, Start, Dir, Best, IgnoreSide);   // (Claude di Simo) gli oggetti da campo
 	if (Fld >= 0) { OutPoint = Fld | FieldBit; }
+	const int32 Rig = EyeBuildSite::Ray(this, Start, Dir, Best, IgnoreSide);   // (costruzioni) i costruttori
+	if (Rig >= 0) { OutPoint = Rig; }
 	if (OutPoint < 0) { return false; }
 	OutHit = Start + Dir * Best;
 	return true;
@@ -947,6 +953,13 @@ void AEyeWar::HitBarracks(const UObject* Ctx, int32 Point, float Damage, const F
 {
 	AEyeWar* W = Get(Ctx);
 	if (!W) { return; }
+	if (Point & EyeBuildSite::RigBit)
+	{
+		EyeBuildSite::Spark(Ctx, Point, At, Damage);
+		if (!EyeNet::IsClient(Ctx)) { W->ServerBarracksHit(Point, Damage, BySide); }
+		else if (AEyeTerraController* PC = EyeNet::LocalController(Ctx)) { PC->Server_HordeHit(-1000 - (Point * 4 + FMath::Clamp(BySide, 0, 3)), Damage, At, false, 0.f, 0, 100, FVector::ZeroVector); }
+		return;
+	}
 	if (Point & FieldBit)
 	{
 		AEyeFieldProps::Chip(Ctx, Point & ~FieldBit, Damage, At);
@@ -1015,6 +1028,7 @@ bool AEyeWar::PushBarracks(FVector& Center, float Radius, const UObject* Who) co
 	bool bAny = P && PushFurnish(Center, Radius);
 	bAny |= AEyeFieldProps::Push(Who, Center, Radius);   // solidi per tutti: chi cammina, soldati, mezzi
 	if (P) { bAny |= PushTrench(Center, Radius); }
+	bAny |= EyeBuildSite::Push(this, Center, Radius);   // (costruzioni) la gru, il coro, la larva
 	bAny |= PushCore(Center, Radius);   // il nucleo della citta': solido per tutti
 	for (const TPair<int32, FBarracksVis>& It : BarracksVis)
 	{

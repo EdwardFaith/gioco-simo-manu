@@ -39,6 +39,7 @@
 #include "Net/EyeNetTypes.h"
 #include "Terra/EyeAlive.h"
 #include "Terra/EyeBodyWeight.h"
+#include "UObject/StrongObjectPtr.h"
 #include "EyeTerraEnemy.generated.h"
 
 class UStaticMeshComponent;
@@ -309,7 +310,8 @@ private:
 	void BuildAlive(int32 F);
 	void PoseAlive(float Dt);
 	// (Claude di Simo) i gusci dei corpi nuovi (BreakShell)
-	struct FModelShell { TWeakObjectPtr<UStaticMeshComponent> C; UStaticMesh* Broken = nullptr; int32 Part = INDEX_NONE; const TCHAR* Fly[4] = { nullptr, nullptr, nullptr, nullptr }; };
+	// Broken si tiene stretto: finche' il guscio e' intero non lo usa nessuno, la pulizia della memoria lo buttava e al primo colpo il gioco si chiudeva
+	struct FModelShell { TWeakObjectPtr<UStaticMeshComponent> C; TStrongObjectPtr<UStaticMesh> Broken; int32 Part = INDEX_NONE; const TCHAR* Fly[4] = { nullptr, nullptr, nullptr, nullptr }; };
 	TArray<FModelShell> ModelShells;
 	TMap<int32, float> ShellGone;
 	TArray<TWeakObjectPtr<USceneComponent>> ModelTails;   // le due falde del giaccone: sinistra, destra

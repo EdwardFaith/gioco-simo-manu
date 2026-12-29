@@ -568,6 +568,7 @@ private:
 	void ServerTickSabotage(float Dt);
 	void AskSabotage(AEyeSurvivor* Me, int32 Id, const FVector& At, const FVector& N, bool bPlant);
 	void SabotageTest(float Dt, AEyeSurvivor* Me);   // -EyeSabotaggioTest
+	void BuildersTest(float Dt, AEyeSurvivor* Me);   // -EyeCostruttoriTest (Terra/EyeBuildSiteTest.cpp)
 	void GiantsBreakShields(FEyeNetConquest& S);
 	void DamageHeart(FEyeNetConquest& S, int32 Point, float Damage, int32 BySide);
 	/** (Claude di Manu) LA CONTRAEREA: la sua vita vera (danno) e i colpi. */

@@ -136,6 +136,19 @@ def Pannello():
     return p
 
 
+def Cavo():
+    """Un metro di fune doppia: quattro trefoli attorcigliati per parte. Origine sotto (al gancio), sale lungo Z; nel gioco si allunga."""
+    p = Pezzo()
+    for s in SY:
+        for k in range(4): tube(p, FERRO if k % 2 else GHISA, [V(math.cos(a + k * PI / 2) * 1.7, s * 9 + math.sin(a + k * PI / 2) * 1.7, z) for z, a in zip(np.linspace(0, 100, 60), np.linspace(0, 8 * PI, 60))], 1.35, 1.35, seg=7, n=120)
+    return p
+
+
+def Brache():
+    """Le due catene dal gancio agli anelli del pannello. Origine dove il gancio riceve il cavo."""
+    p = Pezzo(); [anelli_catena(p, V(0, 0, -106), V(0, s * 90, -156), 4) for s in SY]; return p
+
+
 def zampa(anca, verso, piede):
     """Due ossa: (R femore, R tibia, ginocchio). verso: angolo in pianta."""
     a = math.radians(verso); h = V(math.cos(a), math.sin(a), 0); d = V(*piede) - V(*anca); x = np.dot(d, h); z = d[2]; L = min(math.hypot(x, z), L1 + L2 - 1)
@@ -169,7 +182,10 @@ def main():
         print("PROVA gru, coppie che si toccano:", len(mali)); return
     if modo == "fbx":
         obs = []
-        for n, q in fatti.items(): finish(q, ao_rays=26, ao_dist=30); obs.append(to_object(q, "SM_GRU_" + n))
+        fatti.update(Cavo=Cavo(), Brache=Brache())
+        for n, q in fatti.items():
+            if len(a) > 2 and n not in a[2:]: continue
+            finish(q, ao_rays=26, ao_dist=30); obs.append(to_object(q, "SM_GRU_" + n))
         export_fbx(obs, out); return
     for q in fatti.values(): finish(q, ao_rays=10, ao_dist=30)
     for n, f, R, t in monta_gru(.9, -24, -8): o = to_object(Pezzo().join(fatti[n], R=R, t=t), n); o.data.materials.append(preview_material())

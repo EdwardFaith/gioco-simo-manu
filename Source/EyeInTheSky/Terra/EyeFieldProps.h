@@ -47,6 +47,8 @@ public:
 	/** Chi ospita: lo crea se manca. */
 	static void Ensure(UObject* Ctx);
 	static AEyeFieldProps* Get(const UObject* Ctx);
+	/** (costruzioni) dove sono, per non camminarci sopra (Terra/EyeBuildSite). */
+	const TArray<FEyeFieldItem>& All() const { return Items; }
 	/** Il pezzo colpito (Id * 8 + pezzo), -1 nessuno. Le costole non fermano i colpi degli Fnord. */
 	static int32 Ray(const UObject* Ctx, const FVector& Start, const FVector& Dir, float& Best, int32 Side);
 	/** Il colpo su un pezzo: schegge qui, il danno da chi ospita (Terra/EyeBarracks: HitBarracks). */

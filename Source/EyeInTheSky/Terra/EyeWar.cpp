@@ -1,4 +1,5 @@
 #include "Terra/EyeWar.h"
+#include "Terra/EyeBuildSite.h"
 #include "Terra/EyeFieldProps.h"
 #include "Terra/EyeMoons.h"
 #include "Terra/EyePrizes.h"
@@ -140,6 +141,9 @@ void AEyeWar::Tick(float DeltaSeconds)
 	if (bSbarcoDuo && Me) { MoonRaidDuoTest(Dt, Me); }
 	UpdateBarracks(Dt, Me);
 	UpdateCores(Dt, Me);   // (Claude di Manu) i nuclei e gli scudi delle citta'
+	EyeBuildSite::Tick(this, Dt);   // (Claude delle costruzioni) i costruttori
+	static const bool bBuilders = FParse::Param(FCommandLine::Get(), TEXT("EyeCostruttoriTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeCostruttoriSpia"));
+	if (bBuilders && Me) { BuildersTest(Dt, Me); }
 	UpdateSabotage(Dt, Me);   // (Claude delle costruzioni) le cariche sui generatori
 	static const bool bSabotage = FParse::Param(FCommandLine::Get(), TEXT("EyeSabotaggioTest")) || FParse::Param(FCommandLine::Get(), TEXT("EyeSabotaggioCasa"));
 	if (bSabotage && Me) { SabotageTest(Dt, Me); }
@@ -276,6 +280,7 @@ void AEyeWar::ServerTick(float Dt)
 		S.Rounds.RemoveAll([](const FEyeNetCityRound& R) { return R.Left < -60.f; });
 	}
 	BuildT += Dt;
+	EyeBuildSite::ServerTick(this, S, Dt);   // (Claude delle costruzioni) la gru, il coro, la larva
 	if (BuildT >= 0.25f) { BuildTick(S, BuildT); BuildT = 0.f; }   // (Claude di Manu) i cantieri
 	StratTimer -= Dt;
 	if (StratTimer <= 0.f)

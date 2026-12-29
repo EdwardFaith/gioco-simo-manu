@@ -7,6 +7,7 @@
 //   (PALAZZO: un piano in piu' con la sala del trono)   TETTO  la scala di dietro ci porta: parapetti, torri, il segno della fazione.
 // Lo stile cambia i materiali, la facciata, le finestre, gli angoli e il tetto.
 #include "Terra/EyeBarracksPlan.h"
+#include "Terra/EyeBuildSite.h"
 #include "Terra/EyeFactionHalls.h"
 
 #include <atomic>
@@ -971,7 +972,7 @@ namespace EyeBase
 		Style = FMath::Clamp(Style, 0, 3);
 		Size = FMath::Clamp(Size, 0, NumSizes - 1);
 		FScopeLock L(&GPlanLock);
-		if (!GPlans[Style][Size]) { GPlans[Style][Size] = Make(Style, Size); }
+		if (!GPlans[Style][Size]) { GPlans[Style][Size] = Make(Style, Size); EyeBuildSite::SortSolid(Style, GPlans[Style][Size]->Box, GPlans[Style][Size]->Solid); }   // (costruzioni) l'ordine in cui si costruisce
 		return *GPlans[Style][Size];
 	}
 
