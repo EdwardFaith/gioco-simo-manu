@@ -35,6 +35,8 @@ namespace EyePad
 
 	/** Il pulsante che fa quel tasto adesso ("LB", "TIENI X"), vuoto se non c'e'. */
 	FString Label(const FString& Key);
+	/** Il pulsante che lancia l'abilita' della classe. */
+	FString CastLabel();
 	void Buzz(float Strong, float Seconds);
 
 	// --- OPZIONI e scheda dei comandi ---

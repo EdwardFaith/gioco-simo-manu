@@ -7,6 +7,7 @@
 #include "Terra/EyeSpiderGait.h"
 #include "CoreMinimal.h"
 #include "Terra/EyeMotion.h"
+#include "Terra/EyeMorphArms.h"
 #include "Net/EyeStyle.h"
 #include "Net/EyeSkinBody.h"
 
@@ -34,6 +35,7 @@ struct FEyeAvatarIn
 	int32 Gun = 1;
 	int32 Cast = -1; float CastT = 0.f;   // (Claude di Simo) il gesto dell'abilita' di classe (Terra/EyeClassCast.h)
 	uint8 ArmPick = 0;     // (Claude di Simo) i robot dei Seguaci: quale delle tre armi del braccio e' in cima
+	bool bMorph = false; int32 Ammo = 1;   // (Claude di Simo) le armi che si trasformano (Terra/EyeMorphArms.h): solo i giocatori
 	bool bNoGun = false;   // (Claude di Simo) Fnord e Fedeli: niente armi in mano
 	/** EyePoseFlags */
 	uint8 Flags = 0;
@@ -144,6 +146,10 @@ private:
 	float WasHealth = -1.f;
 	void BuildAlive();
 	void Struck(float Power);
+	FEyeMorphArms Morph; USceneComponent* MorphLimb[2] = { nullptr, nullptr };
+	void BuildMorph();
+	bool bMorphTried = false; float MorphLoad = 0.f;
+	TArray<UStaticMeshComponent*> MorphOld;   // i pezzi della classe che l'arma vera sostituisce
 	USceneComponent* Drum = nullptr;
 	USceneComponent* ArmSlot[3] = { nullptr, nullptr, nullptr };
 	USceneComponent* Blade[2] = { nullptr, nullptr };

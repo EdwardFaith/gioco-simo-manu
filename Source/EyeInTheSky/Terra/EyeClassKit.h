@@ -29,6 +29,15 @@ struct EYEINTHESKY_API FEyeClassKit
 	/** Quanto e' veloce, quanto fa male e quanto e' largo il colpo di falce della classe. */
 	static void BladeOf(const AEyeSurvivor* S, float& Speed, float& Edge, float& Reach, float& Fan);
 	static int32 Flying(const AEyeSurvivor* S);
+	/** LA RAGNATELA di ogni Fnord (X o J): un nemico resta nel bozzolo, un muro o un veicolo ti tira a se'. */
+	static void Web(AEyeSurvivor* S);
+	static void WebHeard(AEyeSurvivor* S, const FVector& Muzzle, const FVector& End);
+	/** LA RIVETTATRICE: il rivetto rovente resta piantato; il terzo addosso allo stesso nemico li fa scoppiare tutti. */
+	static void PinRivet(AEyeSurvivor* S, AActor* Who, const FVector& At, const FVector& Dir, bool bMine);
+	/** LE CATENE: chi e' legato con altri passa loro meta' del dolore. */
+	static void Shared(AEyeSurvivor* S, AActor* Who, float Damage);
+	/** Un anello che si allarga. */
+	static void Ripple(class AEyeTerraFX* FX, const FVector& At, const FVector& Dir, float R, float Grow, const FLinearColor& C, float Life);
 
 private:
 	struct FFly;
@@ -36,5 +45,5 @@ private:
 	static FKit& Kit(const AEyeSurvivor* S);
 	static FFly& Add(AEyeSurvivor* S, uint8 Act, const FVector& Pos, const FVector& Vel, float Life, float Damage, bool bMine, const TCHAR* Mesh, float Scale);
 	static void Fly(AEyeSurvivor* S, FFly& T, float Dt);
-	static void Wave(AEyeSurvivor* S, const FVector& From, const FVector& Dir, float Damage, bool bMine);
+	static void Wave(AEyeSurvivor* S, const FVector& From, const FVector& Dir, float Damage, bool bMine, bool bThird);
 };

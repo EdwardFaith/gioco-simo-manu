@@ -468,8 +468,9 @@ void EyeMates::Tick(AEyeSurvivor* Me, float Dt)
 	// --- il tasto X ---
 	const APlayerController* PC = Cast<APlayerController>(Me->GetController());
 	if (!PC || Me->IsDead() || Me->IsInMenu() || Me->IsRiding() || Me->IsInEditor() || Me->IsShipEditing() || AEyeWar::IsGeneralWheelOpen(Me) || AEyeWar::IsGeneralAiming(Me)) { S.HoldT = -1.f; }
-	else if (PC->WasInputKeyJustPressed(EKeys::X)) { S.HoldT = 0.f; }
-	else if (S.HoldT >= 0.f && PC->IsInputKeyDown(EKeys::X))
+	// per gli Fnord X e' la ragnatela: l'ordine e' ALT + X. La virgola e' quello che manda il controller
+	else if ((PC->WasInputKeyJustPressed(EKeys::X) && (Me->GetFaction() != 2 || PC->IsInputKeyDown(EKeys::LeftAlt) || PC->IsInputKeyDown(EKeys::RightAlt))) || PC->WasInputKeyJustPressed(EKeys::Comma)) { S.HoldT = 0.f; }
+	else if (S.HoldT >= 0.f && (PC->IsInputKeyDown(EKeys::X) || PC->IsInputKeyDown(EKeys::Comma)))
 	{
 		S.HoldT += Dt;
 		if (S.HoldT > HoldTime) { S.HoldT = -1.f; CallBack(Me); }

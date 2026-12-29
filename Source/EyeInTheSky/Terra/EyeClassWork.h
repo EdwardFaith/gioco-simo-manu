@@ -65,6 +65,7 @@ private:
 	static void Bind(AEyeSurvivor* S, AActor* Who);
 	static void Patch(AEyeSurvivor* S, float Life, bool bPlate);
 	static void Test(AEyeSurvivor* S);
+	static void Film(AEyeSurvivor* S, float Dt);
 	static void TestKeys(AEyeSurvivor* S);
 	static void TestNet(AEyeSurvivor* S);
 };

@@ -837,6 +837,7 @@ void FEyeClassWork::Tick(AEyeSurvivor* S, float Dt)
 	}
 	if (S->bRemote) { return; }
 	Test(S);
+	Film(S, Dt);
 	TestKeys(S);
 	TestNet(S);
 	X.CD = FMath::Max(0.f, X.CD - Dt); X.Dur = FMath::Max(0.f, X.Dur - Dt); X.Flash = FMath::Max(0.f, X.Flash - Dt * 2.6f);
@@ -970,6 +971,7 @@ float FEyeClassWork::Hit(AEyeSurvivor* By, AActor* Who, float Damage)
 	// (una volta sola: chi ospita ripete i colpi a tutti, e li' il conto e' gia' fatto)
 	if (!By || By->bRemote || !Who || Who == By || EyeNet::IsApplying() || EyeImpact::Now().Hit == EyeImpact::Mend) { return 1.f; }
 	float K = By->TagBonus(Who);
+	FEyeClassKit::Shared(By, Who, Damage);   // le catene del Giudice
 	const int32 Kd = By->GetKind(), F = By->GetFaction();
 	AEyeTerraEnemy* E = ::Cast<AEyeTerraEnemy>(Who);
 	if (Kd <= 0 || Damage < 2.f || (E && E->IsDead())) { return K; }

@@ -9,17 +9,17 @@ namespace EyeCast
 		struct FMove { float Wind, Back; FKey A, B; };   // A = la carica, B = quando parte
 		const FMove GMoves[Num] = {
 			// SEGUACI
-			/* Torretta     */ { 0.55f, 0.85f, {  20,  20, 168,  14,  15, -22,  0,  0,  10 }, {  40, 30,  22,  4, -34,  16, 36,  0, -10 } },   // pugno a terra
-			/* Bombardam.   */ { 0.65f, 1.30f, {  96, -24,  92,   0,  -7,   0, 46,  0,   0 }, {  96, -24,  90,  0,   3,   0, 46,  0,   0 } },   // in ginocchio, punta
-			/* Falco        */ { 0.45f, 0.80f, {  96, -32,  28,  22,   9,  26,  6,  0, -12 }, { 168, 18,  18, 26,   5, -16,  0,  0,  28 } },   // lo lancia dal braccio
+			/* Torretta     */ { 0.41f, 0.85f, {  20,  20, 168,  14,  15, -22,  0,  0,  10 }, {  40, 30,  22,  4, -34,  16, 36,  0, -10 } },   // pugno a terra
+			/* Bombardam.   */ { 0.49f, 1.30f, {  96, -24,  92,   0,  -7,   0, 46,  0,   0 }, {  96, -24,  90,  0,   3,   0, 46,  0,   0 } },   // in ginocchio, punta
+			/* Falco        */ { 0.34f, 0.80f, {  96, -32,  28,  22,   9,  26,  6,  0, -12 }, { 168, 18,  18, 26,   5, -16,  0,  0,  28 } },   // lo lancia dal braccio
 			// FEDELI
-			/* Spade        */ { 0.85f, 1.10f, { 166,  30, 166,  30,  16,   0,  0, 46,  26 }, {  34, 52,  34, 52, -15,   0,  0, 30, -16 } },   // le chiama e le fa cadere
-			/* Colonna      */ { 0.80f, 4.90f, { 168,  12, 168,  12,  18,   0,  0, 30,  30 }, {  96,  18, 150, 30,  -6,  14,  0, 40,   0 } },   // raccoglie il sole in alto, poi lo guida con la mano
-			/* Coro         */ { 0.55f, 5.60f, {  90, -20,  90, -20, -10,   0,  0, 15, -16 }, { 122, 60, 122, 60,  14,   0,  0, 46,  22 } },   // canta sospeso
+			/* Spade        */ { 0.64f, 1.10f, { 166,  30, 166,  30,  16,   0,  0, 46,  26 }, {  34, 52,  34, 52, -15,   0,  0, 30, -16 } },   // le chiama e le fa cadere
+			/* Colonna      */ { 0.60f, 4.90f, { 168,  12, 168,  12,  18,   0,  0, 30,  30 }, {  96,  18, 150, 30,  -6,  14,  0, 40,   0 } },   // raccoglie il sole in alto, poi lo guida con la mano
+			/* Coro         */ { 0.41f, 5.60f, {  90, -20,  90, -20, -10,   0,  0, 15, -16 }, { 122, 60, 122, 60,  14,   0,  0, 46,  22 } },   // canta sospeso
 			// FNORD
-			/* Uovo         */ { 0.85f, 0.80f, {  62,  50,  62,  50,  27,   0,  0,  0,  16 }, {  30, 40,  30, 40, -21,   0, 24,  0, -10 } },   // si gonfia e depone
-			/* Mimetismo    */ { 0.40f, 0.70f, { 152, -30, 152, -30,  -8,   0, 10,  0,  20 }, {  40, 40,  40, 40, -10,   0, 24,  0,   0 } },   // il manto scende
-			/* Parassita    */ { 0.40f, 0.80f, {  40,  40,  40,  40, -15,   0, 28,  0,   0 }, {  96, 20,  96, 20, -40,   0,  0, 26,  10 } } }; // il balzo
+			/* Uovo         */ { 0.64f, 0.80f, {  62,  50,  62,  50,  27,   0,  0,  0,  16 }, {  30, 40,  30, 40, -21,   0, 24,  0, -10 } },   // si gonfia e depone
+			/* Mimetismo    */ { 0.30f, 0.70f, { 152, -30, 152, -30,  -8,   0, 10,  0,  20 }, {  40, 40,  40, 40, -10,   0, 24,  0,   0 } },   // il manto scende
+			/* Parassita    */ { 0.30f, 0.80f, {  40,  40,  40,  40, -15,   0, 28,  0,   0 }, {  96, 20,  96, 20, -40,   0,  0, 26,  10 } } }; // il balzo
 		const FMove& Move(int32 Code) { return GMoves[FMath::Clamp(Code, 0, Num - 1)]; }
 		float Ease(float T) { return FMath::SmoothStep(0.f, 1.f, T); }
 	}

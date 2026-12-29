@@ -33,7 +33,7 @@ struct FEyeClassKit::FFly
 	FVector Pos = FVector::ZeroVector, Vel = FVector::ZeroVector, A = FVector::ZeroVector, B = FVector::ZeroVector;
 	float Age = 0.f, Life = 1.f, Damage = 0.f, Next = 0.f, Left = 0.f, Spin = 0.f;
 	int32 Count = 0;
-	bool bMine = false, bBack = false, bDone = false, bStuck = false;
+	bool bMine = false, bBack = false, bDone = false, bStuck = false, bBlood = false;
 	TWeakObjectPtr<AActor> On;
 	TArray<AActor*> Cut;                 // solo per riconoscerli: non si usano dopo che sono spariti
 	TArray<TWeakObjectPtr<UStaticMeshComponent>> Model;
@@ -51,6 +51,23 @@ namespace
 {
 	const FLinearColor KitGold(1.f, 0.8f, 0.3f), KitBug(0.4f, 1.f, 0.1f), KitHot(1.f, 0.42f, 0.1f), KitSilk(0.92f, 0.95f, 0.88f);
 	FVector MidOf(const AActor* A) { const AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(A); return E ? E->GetCenter() : A->GetActorLocation() + FVector(0.f, 0.f, 90.f); }
+	/** La scia dell'ago: un filo di acido teso che sgocciola. */
+	void NeedleTrail(AEyeTerraFX* FX, const FVector& A, const FVector& B, float C)
+	{
+		if (!FX) { return; }
+		FX->Beam(A, B, KitBug, 2.f + 5.f * C, 0.22f + 0.25f * C);
+		FX->Beam(A, B, FLinearColor(0.85f, 1.f, 0.6f), 1.f + 1.6f * C, 0.12f + 0.12f * C);
+		const float L = FVector::Dist(A, B);
+		const FVector D = (B - A).GetSafeNormal();
+		for (int32 i = 0; i < 26; ++i)
+		{
+			FEyeParticle P;
+			P.Pos = A + D * FMath::Min(L, 90.f + i * 110.f) + FMath::VRand() * 5.f; P.Vel = D * 120.f + FMath::VRand() * 45.f; P.Size = FVector(FMath::FRandRange(2.f, 3.f + 3.f * C)); P.Life = FMath::FRandRange(0.5f, 1.f);
+			P.Gravity = 500.f; P.Color = KitBug; P.Emissive = 3.f; P.Flags = EyeFX::Shrink;
+			FX->Spawn(P, true);
+		}
+		FX->Blood(B, -D, 14, 300.f, 0.7f, true);
+	}
 	bool Gone(const AActor* A) { const AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(A); const AEyeSurvivor* O = Cast<AEyeSurvivor>(A); return !A || (E && E->IsDead()) || (O && O->IsDead()); }
 	void Bite(AEyeSurvivor* S, AActor* A, float Damage, uint8 Blow, float Force, const FVector& Dir)
 	{
@@ -124,13 +141,13 @@ FEyeClassKit::FKit& FEyeClassKit::Kit(const AEyeSurvivor* S)
 	return *P;
 }
 
-bool FEyeClassKit::Mine(uint8 Act) { return Act == Claw || (Act >= LanceThrow && Act < NumAct && Act != EyeFactionShot::Blades && Act != Spit); }
+bool FEyeClassKit::Mine(uint8 Act) { return Act == Claw || Act == Lob || Act == Pour || (Act >= LanceThrow && Act < Rivet && Act != EyeFactionShot::Blades && Act != Spit); }
 int32 FEyeClassKit::Flying(const AEyeSurvivor* S) { return Kit(S).Flies.Num(); }
 
 FEyeClassKit::FFly& FEyeClassKit::Add(AEyeSurvivor* S, uint8 Act, const FVector& Pos, const FVector& Vel, float Life, float Damage, bool bMine, const TCHAR* Mesh, float Scale)
 {
 	TArray<FFly>& L = Kit(S).Flies;
-	if (L.Num() > 40)
+	if (L.Num() > 90)
 	{
 		for (const TWeakObjectPtr<UStaticMeshComponent>& C : L[0].Model) { if (C.IsValid()) { C->DestroyComponent(); } }
 		L.RemoveAt(0);
@@ -151,9 +168,9 @@ FEyeClassKit::FFly& FEyeClassKit::Add(AEyeSurvivor* S, uint8 Act, const FVector&
 }
 
 /** LA VOCE: un'onda di quarantacinque metri che passa i muri. */
-void FEyeClassKit::Wave(AEyeSurvivor* S, const FVector& From, const FVector& Dir, float Damage, bool bMine)
+void FEyeClassKit::Wave(AEyeSurvivor* S, const FVector& From, const FVector& Dir, float Damage, bool bMine, bool bThird)
 {
-	if (AEyeTerraFX* FX = AEyeTerraFX::Get(S)) { for (int32 k = 0; k < 5; ++k) { Hoop(FX, From + Dir * (70.f + 70.f * k), Dir, 16.f + 9.f * k, Dir * 6200.f, 130.f, KitGold, 0.62f, 14, 4.5f - 0.5f * k); } }
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(S)) { if (bThird) { Hoop(FX, From + Dir * 90.f, Dir, 40.f, Dir * 5200.f, 420.f, FLinearColor(1.f, 0.95f, 0.8f), 0.6f, 26, 9.f); } for (int32 k = 0; k < 5; ++k) { Hoop(FX, From + Dir * (70.f + 70.f * k), Dir, 16.f + 9.f * k, Dir * 6200.f, 130.f, KitGold, 0.62f, 14, 4.5f - 0.5f * k); } }
 	if (!bMine) { return; }
 	const FVector To = From + Dir * 4500.f;
 	TArray<AActor*> Got;
@@ -162,7 +179,7 @@ void FEyeClassKit::Wave(AEyeSurvivor* S, const FVector& From, const FVector& Dir
 	EyeNet::Survivors(S, Men);
 	for (AEyeSurvivor* O : Men) { if (O && O != S && !O->IsDead() && O->GetFaction() != S->GetFaction() && FMath::PointDistToSegment(MidOf(O), From, To) < 110.f) { Got.Add(O); } }
 	for (TActorIterator<AEyeVehicle> It(S->GetWorld()); It; ++It) { if (!It->IsWrecked() && !S->FriendRide(*It) && FMath::PointDistToSegment(It->GetActorLocation() + FVector(0.f, 0.f, 120.f), From, To) < 280.f) { Got.Add(*It); } }
-	for (AActor* A : Got) { Bite(S, A, Damage, EyeImpact::Holy, 0.8f, Dir); S->MarkHit(Gone(A)); }
+	for (AActor* A : Got) { Bite(S, A, Damage, EyeImpact::Holy, bThird ? 1.6f : 0.8f, Dir); S->MarkHit(Gone(A)); if (AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(A); bThird && E && !E->IsDead()) { E->Grabbed(1.2f, S, false); } }   // la terza nota di fila butta a terra
 	EyeImpact::FScope Hold(EyeImpact::Holy, 0.7f, Dir);
 	AEyeHorde::SpareSide = S->GetFaction();
 	for (float D = 200.f; D < 4500.f; D += 330.f) { AEyeHorde::Blast(S, From + Dir * D, 175.f, Damage, S); }
@@ -197,12 +214,26 @@ void FEyeClassKit::Shoot(AEyeSurvivor* S, const FAttack& A, const FEyeGun& G, co
 	{
 	case Claw:
 		Add(S, Claw, Muzzle, Way * 5200.f, 3.f, G.Damage, true, TEXT("AB_Artiglio"), 0.9f); Ends.Add(Way * 5200.f); break;
+	case Lob:
+	{
+		const FVector Vl = Dir * A.Throw + FVector(0.f, 0.f, 210.f) + S->Vel * 0.3f;
+		Add(S, Lob, Muzzle, Vl, 7.f, G.Damage, true, TEXT("AB_Bomba"), 0.55f).Left = A.Explode; Ends.Add(Vl);
+		break;
+	}
+	case Pour:
+	{
+		// gocce pesanti, ad arco: arrivano dove guardi, fino a quattordici metri
+		const float Go = 2300.f, Tm = FMath::Min(D, 1400.f) / Go;
+		const FVector Vl = (Eye + Dir * FMath::Min(D, 1400.f) - Muzzle).GetSafeNormal() * Go + FVector(0.f, 0.f, 0.5f * AcidGravity * Tm);
+		Add(S, Pour, Muzzle, Vl, 1.6f, G.Damage, true, nullptr, 1.f).Count = S->AimAlpha > 0.5f ? 1 : 0; Ends.Add(Vl);
+		break;
+	}
 	case LanceThrow:
 		Add(S, LanceThrow, Muzzle, Way * 8500.f, 4.f, G.Damage, true, TEXT("FG_Lancia"), 1.f).Left = A.Pierce; Ends.Add(Way * 8500.f); break;
 	case HaloBlade:
 		Add(S, HaloBlade, Muzzle, Way * 3600.f, 5.f, G.Damage, true, TEXT("FA_Anello"), 1.9f); Ends.Add(Way * 3600.f); break;
 	case Feather:
-		Add(S, Feather, Muzzle, Way * A.Throw, 2.4f, G.Damage, true, TEXT("AB_Penna"), 1.f); Ends.Add(Way * A.Throw); break;
+		Add(S, Feather, Muzzle, Way * A.Throw, 2.4f, G.Damage, true, TEXT("AB_Penna"), 1.f); Ends.Add(Way * A.Throw); break;   // (restano piantate: ricaricando tornano in mano)
 	case Dart:
 		Add(S, Dart, Muzzle, Way * A.Throw, 1.8f, G.Damage, true, TEXT("AL_ScheggiaA"), 0.9f); Ends.Add(Way * A.Throw); break;
 	case TickBug:
@@ -236,13 +267,19 @@ void FEyeClassKit::Shoot(AEyeSurvivor* S, const FAttack& A, const FEyeGun& G, co
 		Ends.Add(At);
 		break;
 	}
-	case Voice: { const FVector From = Eye + Dir * 30.f; Wave(S, From, Dir, G.Damage, true); Ends.Add(Muzzle + Dir * 4500.f); break; }
+	case Voice:
+	{
+		// a tempo cresce: 90, 110, 150 e la terza butta a terra
+		float Bt = 0.f, Fl = 0.f; int32 Combo = 0; bool bCh = false;
+		FEyeClassWork::Beat(S, Bt, Fl, Combo, bCh);
+		const int32 Note = Combo <= 0 ? 0 : (Combo - 1) % 3;
+		const FVector From = Eye + Dir * 30.f; Wave(S, From, Dir, G.Damage * (Note == 2 ? 1.67f : (Note == 1 ? 1.22f : 1.f)), true, Note == 2); Ends.Add(Muzzle + Dir * 4500.f); break; }
 	case Scale:
 	{
 		// LA BILANCIA: piu' vita hai tu, piu' ti fa male
 		FEyeGun G2 = G;
-		if (const AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Ph.GetActor())) { G2.Damage *= FMath::Clamp(E->GetHealth() / FMath::Max(12.f, S->GetHealth()), 1.f, 3.f); }
-		else if (const AEyeSurvivor* O = Cast<AEyeSurvivor>(Ph.GetActor())) { G2.Damage *= FMath::Clamp(O->GetHealth() / FMath::Max(12.f, S->GetHealth()), 1.f, 3.f); }
+		if (const AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Ph.GetActor())) { G2.Damage *= FMath::Clamp(E->GetHealth() / FMath::Max(12.f, S->GetHealth()), 1.f, 1.7f); }
+		else if (const AEyeSurvivor* O = Cast<AEyeSurvivor>(Ph.GetActor())) { G2.Damage *= FMath::Clamp(O->GetHealth() / FMath::Max(12.f, S->GetHealth()), 1.f, 1.7f); }
 		AActor* Who = nullptr; FVector End;
 		const int32 What = S->StrikeRay(Eye, Dir, 6000.f, G2, true, None, End, N, bKill, Who);
 		bHit |= What >= 2;
@@ -258,7 +295,18 @@ void FEyeClassKit::Shoot(AEyeSurvivor* S, const FAttack& A, const FEyeGun& G, co
 	}
 	case Chains:
 	{
-		AActor* Who = Aimed(S, Eye, Dir, 3500.f, 5.f);
+		AActor* First = Aimed(S, Eye, Dir, 3500.f, 5.f);
+		TArray<AActor*> Prey; Prey.Add(First);
+		if (First)
+		{
+			// altre due catene, ai due nemici piu' vicini a lui
+			TArray<AActor*> More;
+			for (TActorIterator<AEyeTerraEnemy> It(S->GetWorld()); It; ++It) { if (*It != First && !It->IsDead() && It->IsHostileTo(S) && FVector::Dist(It->GetCenter(), MidOf(First)) < 1100.f) { More.Add(*It); } }
+			More.Sort([First](const AActor& P, const AActor& R) { return FVector::DistSquared(P.GetActorLocation(), First->GetActorLocation()) < FVector::DistSquared(R.GetActorLocation(), First->GetActorLocation()); });
+			for (int32 k = 0; k < FMath::Min(2, More.Num()); ++k) { Prey.Add(More[k]); }
+		}
+		for (AActor* Who : Prey)
+		{
 		const FVector At = Who ? MidOf(Who) : Aim;
 		FFly& T = Add(S, Chains, Muzzle, FVector::ZeroVector, Who ? 2.1f : 0.5f, G.Damage, true, TEXT("AB_Maglia"), 1.f);
 		T.On = Who; T.B = Muzzle + (At - Muzzle).GetClampedToMaxSize(3500.f);
@@ -270,23 +318,44 @@ void FEyeClassKit::Shoot(AEyeSurvivor* S, const FAttack& A, const FEyeGun& G, co
 			Say(S, TEXT("metal_break"), At, 0.8f, 1.5f);
 		}
 		Ends.Add(T.B);
+		}
 		break;
 	}
-	case Silk:
+	case Needle:
 	{
-		AActor* Who = Aimed(S, Eye, Dir, 4200.f, 4.f);
-		FVector End = Aim;
-		if (AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Who))
+		// L'AGO ACIDO: tenuto premuto si carica (AEyeSurvivor::UpdateWeapon). Passa tutti quelli in fila e buca i muri; piu' e' carico, piu' va a fondo
+		const float C = FMath::Clamp(S->NeedleT, 0.f, 1.f);
+		FEyeGun G2 = G;
+		G2.Damage *= FMath::Lerp(0.3f, 1.f, C); G2.BlockDamage = 0;
+		FVector From = Eye, End = Eye + Dir * 20000.f;
+		float Far = 20000.f, Left = FMath::Lerp(100.f, A.Pierce, C);
+		int32 Bodies = 0;
+		TArray<AActor*> Skip;
+		for (int32 k = 0; k < 14 && Far > 50.f; ++k)
 		{
-			End = E->GetCenter(); bHit = true;
-			Bite(S, E, 12.f, EyeImpact::Thorn, 0.1f, Way);
-			if (!E->IsDead()) { E->Grabbed(3.f, S, true); E->SetSlowed(3.f); }
-			FFly& T = Add(S, Silk, End, FVector::ZeroVector, 3.f, 0.f, true, nullptr, 1.f);
-			T.On = E;
+			AActor* Who = nullptr;
+			const int32 What = S->StrikeRay(From, Dir, Far, G2, false, Skip, End, N, bKill, Who);
+			if (What == 0) { break; }
+			bHit |= What >= 2;
+			if (FX) { FX->Blood(End, -Dir, 8 + int32(10 * C), 300.f, 0.6f, true); }
+			if (What == 3) { break; }
+			float Pass = 70.f;
+			if (What == 2) { if (++Bodies >= 6) { break; } if (Who) { Skip.Add(Who); } }
+			else
+			{
+				const float Thick = EyeFactionShot::Bore(W, End, Dir, Left, A.Hole);
+				if (Thick < 0.f) { break; }
+				if (FX) { FX->Blood(End + Dir * Thick, Dir, 8, 260.f, 0.6f, true); }
+				Left -= Thick; Pass = Thick;
+				if (Left < 40.f) { End += Dir * Thick; break; }
+			}
+			Far -= float(FVector::Dist(From, End)) + Pass;
+			From = End + Dir * Pass;
+			End = From + Dir * FMath::Max(0.f, Far);
 		}
-		else if (S->ThrowWeb()) { End = S->GrapplePt; }
-		if (FX) { FX->Beam(Muzzle, End, KitSilk, 1.8f, 0.3f); }
-		Ends.Add(End);
+		NeedleTrail(FX, Muzzle, End, C);
+		Say(S, TEXT("hit_acido"), End, 0.9f, 1.2f, 5000.f);
+		Ends.Add(End); Ends.Add(FVector(C, 0.f, 0.f));
 		break;
 	}
 	case Wire:
@@ -329,6 +398,8 @@ void FEyeClassKit::Heard(AEyeSurvivor* S, const FAttack& A, const FVector& Muzzl
 		switch (A.Act)
 		{
 		case Claw: Add(S, Claw, Muzzle, E, 3.f, 0.f, false, TEXT("AB_Artiglio"), 0.9f); break;
+		case Lob: Add(S, Lob, Muzzle, E, 7.f, 0.f, false, TEXT("AB_Bomba"), 0.55f).Left = A.Explode; break;
+		case Pour: Add(S, Pour, Muzzle, E, 1.6f, 0.f, false, nullptr, 1.f); break;
 		case LanceThrow: Add(S, LanceThrow, Muzzle, E, 4.f, 0.f, false, TEXT("FG_Lancia"), 1.f).Left = A.Pierce; break;
 		case HaloBlade: Add(S, HaloBlade, Muzzle, E, 5.f, 0.f, false, TEXT("FA_Anello"), 1.9f); break;
 		case Feather: Add(S, Feather, Muzzle, E, 2.4f, 0.f, false, TEXT("AB_Penna"), 1.f); break;
@@ -338,10 +409,10 @@ void FEyeClassKit::Heard(AEyeSurvivor* S, const FAttack& A, const FVector& Muzzl
 		case Organ: Add(S, Organ, Muzzle, E, 3.6f, 0.f, false, TEXT("AB_Nota"), 1.1f).Count = k; break;
 		case LarvaRun: Larva(S, Muzzle, E, 0.f, false); break;
 		case StarFall: { FFly& T = Add(S, StarFall, E + FVector(2300.f, 1100.f, 8600.f), FVector::ZeroVector, 1.15f, 0.f, false, TEXT("AB_Stella"), 1.7f); T.A = T.Pos; T.B = E; T.Left = A.Explode; break; }
-		case Voice: Wave(S, Muzzle, (E - Muzzle).GetSafeNormal(), 0.f, false); break;
+		case Voice: Wave(S, Muzzle, (E - Muzzle).GetSafeNormal(), 0.f, false, false); break;
 		case Scale: if (FX) { EyeShotFx::Trail(FX, EyeShotFx::Laser, Muzzle, E, KitGold, 0, 1, 0.1f); EyeShotFx::Impact(FX, EyeShotFx::Laser, E, (Muzzle - E).GetSafeNormal(), KitGold, 0, 1); } break;
 		case Chains: { AActor* Who = Near(E); FFly& T = Add(S, Chains, Muzzle, FVector::ZeroVector, Who ? 2.1f : 0.5f, 0.f, false, TEXT("AB_Maglia"), 1.f); T.On = Who; T.B = E; break; }
-		case Silk: { if (FX) { FX->Beam(Muzzle, E, KitSilk, 4.f, 0.3f); } if (AActor* Who = Near(E)) { Add(S, Silk, E, FVector::ZeroVector, 3.f, 0.f, false, nullptr, 1.f).On = Who; } break; }
+		case Needle: if (k == 0) { NeedleTrail(FX, Muzzle, E, Ends.Num() > 1 ? float(Ends[1].X) : 1.f); Say(S, TEXT("hit_acido"), E, 0.9f, 1.2f, 5000.f); } break;
 		case Wire: if (k == 1) { FFly& T = Add(S, Wire, Ends[0], FVector::ZeroVector, 30.f, 0.f, false, nullptr, 1.f); T.A = Ends[0]; T.B = E; T.Count = 7; } break;
 		default: break;
 		}
@@ -391,10 +462,103 @@ void FEyeClassKit::Fly(AEyeSurvivor* S, FFly& T, float Dt)
 	const float Len = T.Vel.Size() * Dt;
 	const FQuat Face = T.Vel.IsNearlyZero() ? FQuat::Identity : T.Vel.ToOrientationQuat();
 
+	const bool bRecall = S->bRemote ? (S->Pose.Flags & EyePoseFlags::Reload) != 0 : S->ReloadTimer > 0.f;
 	switch (T.Act)
 	{
+	case Lob:
+	{
+		// LA GRANATA: grossa, fischia, lascia il fumo
+		T.Vel.Z -= AcidGravity * Dt;
+		if (FX)
+		{
+			const FVector Tail = T.Pos - T.Vel.GetSafeNormal() * 26.f;
+			FX->Smoke(Tail, 1, 13.f, FLinearColor(0.34f, 0.31f, 0.29f), 0.8f, 20.f);
+			FX->Sparks(Tail, -T.Vel.GetSafeNormal(), 1, KitHot, 260.f);
+		}
+		if (T.Count == 0 && T.Age > 0.12f) { T.Count = 1; Say(S, TEXT("swing"), T.Pos, 0.9f, 2.1f, 9000.f); }
+		int32 What = 0;
+		if (FVector Skin; AEyeWar::ShieldHit(S, T.Pos, T.Pos + T.Vel * Dt, Skin)) { What = 1; End = Skin; }
+		else { What = Step(Len, T.Damage, EyeImpact::Shell, false, End, N, Who); }
+		T.Pos = End;
+		Place(T.Pos, Face * FQuat(FVector::ForwardVector, T.Age * 6.f));
+		if (!What) { return; }
+		if (T.bMine && W) { EyeImpact::FScope Hold(EyeImpact::Shell, 1.4f, FVector::UpVector); W->Detonate(End - T.Vel.GetSafeNormal() * 30.f, T.Left, T.Damage, S); }
+		Hoop(FX, End, FVector::UpVector, 50.f, FVector::ZeroVector, 1500.f, KitHot, 0.3f, 26, 7.f);
+		AEyeSurvivor::Shake(S, End, 0.45f, 1800.f);
+		T.bDone = true;
+		return;
+	}
+	case Pour:
+	{
+		if (!T.bStuck)
+		{
+			T.Vel.Z -= AcidGravity * Dt;
+			const int32 What = Step(Len, T.Damage, EyeImpact::Fire, false, End, N, Who);
+			if (FX)
+			{
+				FEyeParticle P;
+				P.Pos = (T.Pos + End) * 0.5f; P.Rot = Face; P.Size = FVector(FMath::Max(16.f, Len * 0.8f), 7.f, 7.f) * FMath::Clamp(T.Age * 7.f, 0.25f, 1.f); P.Life = FMath::Max(Dt, 0.01f) * 1.6f; P.Gravity = 0.f; P.Color = FLinearColor(1.f, 0.42f, 0.06f); P.Emissive = 7.f;
+				FX->Spawn(P, true);
+				if (FMath::FRand() < Dt * 14.f) { FX->Sparks(End, -T.Vel.GetSafeNormal(), 1, KitHot, 200.f); }
+			}
+			T.Pos = End;
+			if (!What) { return; }
+			if (FX) { FX->Sparks(End, N, 7, KitHot, 420.f); }
+			if (What >= 2) { if (AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Who); E && T.bMine && !E->IsDead()) { S->MarkEnemy(E, AEyeSurvivor::PM_Burning, 3.f); } T.bDone = true; return; }
+			if (T.bMine && T.Count > 0) { if ((++S->PourCount % 2) == 0) { S->PourWall(End + N * 50.f); } T.bDone = true; return; }   // mirando, il metallo si rapprende
+			// la pozza che scotta: una sola per posto
+			int32 Pools = 0;
+			for (FFly& O : Kit(S).Flies) { if (&O != &T && O.Act == Pour && O.bStuck) { ++Pools; if (FVector::DistSquared(O.Pos, End) < 8100.f) { O.Life = O.Age + 3.f; O.Left = FMath::Min(110.f, O.Left + 6.f); T.bDone = true; return; } } }
+			if (Pools >= 10) { T.bDone = true; return; }
+			T.bStuck = true; T.Life = T.Age + 3.f; T.Left = 60.f; T.A = N; T.Next = 0.f; T.Spin = 0.f;
+			return;
+		}
+		if (T.Next <= 0.f)
+		{
+			T.Next = 0.1f; ++T.Count;
+			const float K = FMath::Clamp(T.Life - T.Age, 0.f, 1.f);
+			if (FX)
+			{
+				FVector X, Y; T.A.FindBestAxisVectors(X, Y);
+				for (int32 i = 0; i < 5; ++i)
+				{
+					const float An = FMath::FRand() * 2.f * PI, R = T.Left * 0.8f * FMath::Sqrt(FMath::FRand());
+					FEyeParticle P;
+					P.Pos = T.Pos + (X * FMath::Cos(An) + Y * FMath::Sin(An)) * R + T.A * 2.f; P.Rot = FRotationMatrix::MakeFromZ(T.A).ToQuat(); P.Size = FVector(30.f, 30.f, 4.f) * FMath::FRandRange(0.6f, 1.2f); P.Life = 0.34f; P.Gravity = 0.f;
+					P.Color = FMath::Lerp(FLinearColor(0.35f, 0.05f, 0.01f), FLinearColor(1.f, 0.4f, 0.06f), K); P.Emissive = 1.f + 5.f * K; P.Flags = EyeFX::Shrink;
+					FX->Spawn(P, true);
+				}
+				if (T.Count % 5 == 0) { FX->Smoke(T.Pos + T.A * 10.f, 1, 18.f, FLinearColor(0.3f, 0.27f, 0.25f), 0.8f, 70.f); }
+			}
+			if (T.bMine && T.Count % 4 == 0) { FEyeClassWork::Harm(S, T.Pos + T.A * 30.f, T.Left + 20.f, T.Damage * 0.4f, EyeImpact::Fire, 0.05f); }
+		}
+		return;
+	}
+	case Rivet:
+	{
+		// il rivetto piantato si raffredda piano
+		if (AActor* A = T.On.Get()) { if (Gone(A)) { T.bDone = true; return; } T.Pos = MidOf(A) + T.A; }
+		if (FX && T.Next <= 0.f)
+		{
+			T.Next = 0.07f;
+			FEyeParticle P;
+			P.Pos = T.Pos; P.Rot = T.B.ToOrientationQuat(); P.Size = FVector(9.f, 4.5f, 4.5f); P.Life = 0.1f; P.Gravity = 0.f;
+			P.Color = FMath::Lerp(FLinearColor(1.f, 0.42f, 0.08f), FLinearColor(0.25f, 0.05f, 0.03f), T.Age / T.Life); P.Emissive = 8.f * (1.f - T.Age / T.Life);
+			FX->Spawn(P, true);
+		}
+		return;
+	}
 	case Claw:
 	{
+		if (T.bStuck)
+		{
+			// ha preso un muro: la catena tira te
+			const FVector To = T.Pos - Chest;
+			if (T.bMine) { S->Vel = To.GetSafeNormal() * 2100.f + FVector(0.f, 0.f, 90.f); }
+			if (To.Size() < 230.f || T.Age > T.Left || (T.bMine && S->In.bJumpPressed)) { T.bStuck = false; T.bBack = true; T.On = nullptr; if (T.bMine) { S->Vel = S->Vel * 0.35f + FVector(0.f, 0.f, 260.f); } }
+			if (FX) { FX->Beam(Hand, T.Pos, FLinearColor(0.32f, 0.3f, 0.3f), 1.8f, FMath::Max(Dt, 0.01f) * 1.5f); }
+			return;
+		}
 		if (T.bBack)
 		{
 			const FVector To = Hand - T.Pos;
@@ -415,6 +579,7 @@ void FEyeClassKit::Fly(AEyeSurvivor* S, FFly& T, float Dt)
 				if (What == 2 && T.bMine) { Tear(S, Who, -T.Vel.GetSafeNormal()); }
 				if (What && FX) { FX->Sparks(End, N, 14, KitHot, 600.f); if (What == 1) { FX->Debris(End, FLinearColor(0.3f, 0.28f, 0.25f), 8, N * 160.f, 260.f, 6.f); } }
 				if (What) { Say(S, TEXT("metal_break"), End, 0.9f, 1.2f); }
+				if (What == 1 && FVector::Dist(End, Chest) > 350.f) { T.bBack = false; T.bStuck = true; T.Left = T.Age + FMath::Min(1.4f, float(FVector::Dist(End, Chest)) / 2000.f + 0.15f); }
 			}
 			Place(T.Pos, Face * FQuat(FVector::ForwardVector, T.Age * 9.f));
 			if (FX) { FX->Sparks(T.Pos - T.Vel.GetSafeNormal() * 30.f, -T.Vel.GetSafeNormal(), 1, KitHot, 400.f); }
@@ -427,6 +592,15 @@ void FEyeClassKit::Fly(AEyeSurvivor* S, FFly& T, float Dt)
 	{
 		const bool bRing = T.Act == HaloBlade;
 		const FVector Began = T.Pos;   // da dove parte questo passo: chi e' accanto alla strada viene preso
+		if (T.bStuck)
+		{
+			// LA LANCIA PIANTATA: brilla li' dov'e'; cliccando, ricaricando o quando sei pronto torna, e torna tagliando
+			if (FX && T.Next <= 0.f) { T.Next = 0.12f; FX->LightShards(T.Pos, 1, KitGold, 90.f); }
+			const bool bCall = T.bMine ? T.Age > T.Left + 0.25f && (S->In.bFirePressed || S->In.bReload || S->Guns[0].Ammo > 0 || S->Current != 0) : T.Age > T.Left + 1.5f;
+			if (!bCall) { return; }
+			T.bStuck = false; T.bBack = true; T.Cut.Reset(); T.Life = T.Age + 4.f;
+			Say(S, TEXT("metal_break"), T.Pos, 0.7f, 1.6f);
+		}
 		if (T.bBack)
 		{
 			const FVector To = Hand - T.Pos;
@@ -448,12 +622,21 @@ void FEyeClassKit::Fly(AEyeSurvivor* S, FFly& T, float Dt)
 			const FVector Dir = T.Vel.GetSafeNormal();
 			if (W && W->Raycast(T.Pos, Dir, Len + 50.f, V, H, N, D))
 			{
-				T.bBack = true; T.Cut.Reset();
+				// L'AUREOLA rimbalza tre volte, verso il nemico piu' vicino; poi torna
+				T.Cut.Reset();
+				if (++T.Count > 3) { T.bBack = true; }
+				else
+				{
+					T.Pos = H + N * 30.f;
+					AActor* Next = FEyeClassWork::Foe(S, T.Pos, 2200.f, true);
+					T.Vel = (Next ? (MidOf(Next) - T.Pos).GetSafeNormal() : (Dir - 2.f * FVector::DotProduct(Dir, N) * N).GetSafeNormal()) * T.Vel.Size();
+					T.Left += 0.45f;
+				}
 				if (T.bMine) { W->Carve(H, 95.f, false, 5); }
 				if (FX) { FX->Sparks(H, N, 24, KitGold, 700.f); }
 				Say(S, TEXT("metal_break"), H, 0.8f, 1.5f);
 			}
-			else { T.Pos += Dir * Len; if (T.Age > 1.5f) { T.bBack = true; T.Cut.Reset(); } }
+			else { T.Pos += Dir * Len; if (T.Age > 1.5f + T.Left) { T.bBack = true; T.Cut.Reset(); } }
 		}
 		else
 		{
@@ -466,17 +649,18 @@ void FEyeClassKit::Fly(AEyeSurvivor* S, FFly& T, float Dt)
 				if (What == 0) { T.Pos = End; break; }
 				Far -= float(FVector::Dist(T.Pos, End));
 				T.Pos = End;
-				if (What == 2 && Who) { T.Cut.Add(Who); if (FX) { FX->LightShards(End, 14, KitGold, 600.f); } T.Pos += Dir * 30.f; Far -= 30.f; }
+				if (What == 2 && Who) { T.Cut.Add(Who); if (AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Who); E && T.bMine && !E->IsDead()) { E->Grabbed(1.2f, S, true); } if (FX) { FX->LightShards(End, 14, KitGold, 600.f); } T.Pos += Dir * 30.f; Far -= 30.f; }
 				else if (What == 1)
 				{
 					const float Thick = T.bMine ? Bore(W, End, Dir, T.Left, 75.f) : 120.f;
 					if (FX) { FX->Sparks(End, -Dir, 16, KitGold, 700.f); }
 					Say(S, TEXT("block_break"), End, 0.7f, 1.2f);
-					if (Thick < 0.f || T.Left - Thick < 20.f) { T.bBack = true; T.Cut.Reset(); break; }
+					if (Thick < 0.f || T.Left - Thick < 20.f) { T.bStuck = true; T.Life = T.Age + 12.f; T.Left = T.Age; Place(T.Pos, Face); break; }
 					T.Left -= Thick; T.Pos += Dir * Thick; Far -= Thick;
 				}
 				else { T.bBack = true; T.Cut.Reset(); }
 			}
+			if (T.bStuck) { return; }
 			if (T.Age > 0.75f) { T.bBack = true; T.Cut.Reset(); }
 		}
 		static const bool bSay = FParse::Param(FCommandLine::Get(), TEXT("EyeClassiTest"));
@@ -497,13 +681,13 @@ void FEyeClassKit::Fly(AEyeSurvivor* S, FFly& T, float Dt)
 				if (!A) { AActor* O = FEyeClassWork::Foe(S, T.Pos, R, false); if (O && !T.Cut.Contains(O)) { A = O; } }
 				if (!A) { break; }
 				T.Cut.Add(A);
-				Bite(S, A, T.Damage * (bRing || !T.bBack ? 1.f : 0.6f), EyeImpact::Blade, 0.8f, T.Vel.GetSafeNormal());
+				Bite(S, A, T.Damage * (bRing || !T.bBack ? 1.f : 0.7f), EyeImpact::Blade, 0.8f, T.Vel.GetSafeNormal());
 				if (bRing && FMath::FRand() < 0.4f) { Tear(S, A, T.Vel.GetSafeNormal()); }
 				Got(A);
 			}
 			if (T.Next <= 0.f) { T.Next = 0.06f; EyeImpact::FScope Hold(EyeImpact::Blade, 1.f, T.Vel.GetSafeNormal()); AEyeHorde::SpareSide = S->GetFaction(); AEyeHorde::Blast(S, T.Pos, bRing ? 115.f : 80.f, T.Damage, S); AEyeHorde::SpareSide = -1; }
 		}
-		if (bRing) { Place(T.Pos, FRotator(9.f, T.Age * 1500.f, 7.f).Quaternion()); if (FX) { FX->Sparks(T.Pos, -T.Vel.GetSafeNormal(), 1, KitGold, 300.f); } }
+		if (bRing) { Place(T.Pos, FRotator(9.f, T.Age * 1500.f, 7.f).Quaternion()); if (FX) { FX->Sparks(T.Pos, -T.Vel.GetSafeNormal(), 1, KitGold, 300.f); FX->Beam(Began, T.Pos, KitGold, 7.f, 0.26f); FX->Beam(Began, T.Pos, FLinearColor(1.f, 0.96f, 0.85f), 2.5f, 0.18f); } }
 		else
 		{
 			Place(T.Pos, (T.bBack ? (-T.Vel).ToOrientationQuat() : Face) * FQuat(FVector::ForwardVector, T.Age * 14.f));
@@ -514,7 +698,32 @@ void FEyeClassKit::Fly(AEyeSurvivor* S, FFly& T, float Dt)
 	case Feather:
 	case Dart:
 	{
-		if (T.bStuck) { return; }   // piantata: resta li' un attimo
+		if (T.bBack)
+		{
+			// LE PIUME richiamate: tornano in mano e tagliano chi trovano per strada
+			const FVector To = Hand - T.Pos, From = T.Pos;
+			const float Go = 7500.f * Dt;
+			if (To.Size() < Go + 60.f) { T.bDone = true; return; }
+			T.Pos += To.GetSafeNormal() * Go;
+			Place(T.Pos, To.ToOrientationQuat());
+			if (FX) { FX->Beam(From, T.Pos, KitGold, 1.6f, 0.1f); }
+			if (T.bMine)
+			{
+				for (TActorIterator<AEyeTerraEnemy> It(World); It; ++It)
+				{
+					if (It->IsDead() || !It->IsHostileTo(S) || T.Cut.Contains(*It) || FMath::PointDistToSegment(It->GetCenter(), From, T.Pos) > 75.f) { continue; }
+					T.Cut.Add(*It); Bite(S, *It, T.Damage * 0.7f, EyeImpact::Blade, 0.3f, To.GetSafeNormal()); Got(*It);
+					break;
+				}
+			}
+			return;
+		}
+		if (T.bStuck)
+		{
+			if (T.On.IsValid()) { T.Pos = MidOf(T.On.Get()) + T.A; Place(T.Pos, T.B.ToOrientationQuat()); }
+			if (T.Act == Feather && bRecall) { T.bBack = true; T.On = nullptr; T.Life = T.Age + 3.f; T.Cut.Reset(); }
+			return;
+		}
 		const int32 What = Step(Len, T.Damage, T.Act == Feather ? EyeImpact::Blade : EyeImpact::Thorn, true, End, N, Who);
 		if (FX)
 		{
@@ -533,14 +742,20 @@ void FEyeClassKit::Fly(AEyeSurvivor* S, FFly& T, float Dt)
 			{
 				// IL VELENO: quattro secondi, e chi lo ha addosso rallenta
 				if (AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Who); E && T.bMine) { E->SetSlowed(1.6f); }
-				FFly P; P.Act = Dart; P.bStuck = true; P.bMine = T.bMine; P.Life = 4.f; P.On = Who; P.Damage = 9.f; P.Next = 0.5f; P.Pos = End;
+				FFly P; P.Act = Dart; P.bStuck = true; P.bMine = T.bMine; P.Life = 4.f; P.On = Who; P.Damage = 12.5f; P.Next = 0.5f; P.Pos = End;
 				T.bDone = true;
 				Kit(S).Flies.Add(MoveTemp(P));   // (T non si usa piu' dopo questa riga)
 				return;
 			}
 		}
 		else if (What == 1) { if (FX) { FX->LightShards(End, 5, KitGold, 260.f); } Say(S, TEXT("glass_hit"), End, 0.4f, 1.5f, 3000.f); }
-		if (What == 1) { T.bStuck = true; T.Life = T.Age + 1.6f; }
+		if (T.Act == Feather && (What == 1 || (What == 2 && Who && !Gone(Who))))
+		{
+			// restano piantate, nei muri e nei nemici, finche' non le richiami
+			T.bStuck = true; T.Life = T.Age + 9.f; T.B = T.Vel.GetSafeNormal();
+			if (What == 2) { T.On = Who; T.A = (End - MidOf(Who)).GetClampedToMaxSize(42.f); }
+		}
+		else if (What == 1) { T.bStuck = true; T.Life = T.Age + 1.6f; }
 		else { T.bDone = true; }
 		return;
 	}
@@ -554,6 +769,17 @@ void FEyeClassKit::Fly(AEyeSurvivor* S, FFly& T, float Dt)
 				T.Pos = MidOf(A) + T.A;
 				Place(T.Pos, FRotationMatrix::MakeFromXZ(-T.A.GetSafeNormal(), FVector::UpVector).ToQuat() * FQuat(FVector::ForwardVector, 0.25f * FMath::Sin(T.Age * 30.f)));
 				if (T.Model.Num() && T.Model[0].IsValid()) { T.Model[0]->SetWorldScale3D(FVector(0.8f + 0.25f * FMath::Clamp(3.f - (T.Life - T.Age), 0.f, 3.f))); }   // si gonfia
+				// sei sullo stesso nemico: si gonfiano e scoppiano insieme
+				int32 Six = 0;
+				for (const FFly& O : Kit(S).Flies) { Six += O.Act == TickBug && O.On.Get() == A && !O.bDone ? 1 : 0; }
+				if (Six >= 6)
+				{
+					for (FFly& O : Kit(S).Flies) { if (O.Act == TickBug && O.On.Get() == A) { O.bDone = true; } }
+					if (FX) { FX->Blood(MidOf(A), FVector::UpVector, 46, 760.f, 1.f, true); FX->Flash(MidOf(A), KitBug, 14.f, 800.f, 0.16f); Hoop(FX, MidOf(A), FVector::UpVector, 30.f, FVector::ZeroVector, 1100.f, KitBug, 0.3f, 24, 7.f); }
+					Say(S, TEXT("arm_mozze_nido"), MidOf(A), 1.f, 0.7f);
+					if (T.bMine) { FEyeClassWork::Harm(S, MidOf(A), 230.f, 200.f, EyeImpact::Acid, 1.2f); }
+					return;
+				}
 				if (T.Next <= 0.f)
 				{
 					T.Next = 0.5f;
@@ -608,7 +834,9 @@ void FEyeClassKit::Fly(AEyeSurvivor* S, FFly& T, float Dt)
 		if (bToll && T.Next <= 0.f)
 		{
 			T.Next = 0.13f;
-			if (T.bMine) { FEyeClassWork::Harm(S, T.Pos, 330.f, T.Damage, EyeImpact::Holy, 1.1f); }
+			if (T.bMine) { FEyeClassWork::Harm(S, T.Pos, 330.f, T.Damage, EyeImpact::Holy, 1.1f);
+				// il rintocco stordisce per un secondo
+				for (TActorIterator<AEyeTerraEnemy> It(World); It; ++It) { if (!It->IsDead() && It->IsHostileTo(S) && FVector::Dist(It->GetCenter(), T.Pos) < 375.f) { It->Grabbed(1.f, S, false); } } }
 			Hoop(FX, T.Pos, FVector::UpVector, 30.f, FVector::ZeroVector, 900.f, KitGold, 0.38f, 22, 5.f);
 			Hoop(FX, T.Pos, FVector::UpVector, 20.f, FVector(0.f, 0.f, 160.f), 560.f, KitGold, 0.32f, 14, 3.f);
 			if (FX) { FX->Flash(T.Pos, KitGold, 9.f, 700.f, 0.14f); }
@@ -646,7 +874,7 @@ void FEyeClassKit::Fly(AEyeSurvivor* S, FFly& T, float Dt)
 		if (What || T.Age >= T.Life)
 		{
 			static const float Tone[5] = { 1.f, 1.12f, 1.26f, 1.5f, 1.68f };
-			if (FX) { FX->LightShards(T.Pos, 12, KitGold, 420.f); FX->Flash(T.Pos, KitGold, 6.f, 420.f, 0.1f); }
+			if (FX) { FX->LightShards(T.Pos, 12, KitGold, 420.f); FX->Flash(T.Pos, KitGold, 6.f, 420.f, 0.1f); FX->Beam(T.Pos - FVector(0.f, 0.f, 110.f), T.Pos + FVector(0.f, 0.f, 210.f), KitGold, 26.f, 0.24f); FX->Beam(T.Pos - FVector(0.f, 0.f, 110.f), T.Pos + FVector(0.f, 0.f, 240.f), FLinearColor(1.f, 0.96f, 0.84f), 9.f, 0.3f); }
 			Say(S, TEXT("heal"), T.Pos, 0.8f, Tone[T.Count % 5], 5000.f);
 			T.bDone = true;
 		}
@@ -655,7 +883,14 @@ void FEyeClassKit::Fly(AEyeSurvivor* S, FFly& T, float Dt)
 	case LarvaRun:
 	{
 		if (!W) { T.bDone = true; return; }
-		if (!T.bStuck)
+		if (T.bBack)
+		{
+			// ha morso: resta attaccata, si gonfia e scoppia
+			if (AActor* A = T.On.Get(); A && !Gone(A)) { T.Pos = MidOf(A) + T.A; }
+			Place(T.Pos, (-T.A).ToOrientationQuat() * FQuat(FVector::ForwardVector, 0.3f * FMath::Sin(T.Age * 40.f)));
+			if (T.Model.Num() && T.Model[0].IsValid()) { T.Model[0]->SetWorldScale3D(FVector(0.95f + 0.7f * FMath::Clamp(1.f - (T.Life - T.Age) / 0.5f, 0.f, 1.f))); }
+		}
+		else if (!T.bStuck)
 		{
 			// lanciata: cade a terra
 			T.Vel.Z -= 1100.f * Dt;
@@ -681,7 +916,13 @@ void FEyeClassKit::Fly(AEyeSurvivor* S, FFly& T, float Dt)
 			else { T.Pos = Np; const float Gz = W->GroundNear(T.Pos + FVector(0.f, 0.f, 30.f), 60.f); T.Pos.Z = T.Pos.Z > Gz + 4.f ? FMath::Max(Gz, T.Pos.Z - 900.f * Dt) : Gz; }
 			const float Wob = T.Spin * 22.f;
 			Place(T.Pos + FVector(0.f, 0.f, 2.5f * FMath::Abs(FMath::Sin(Wob))), FRotator(Up + 5.f * FMath::Sin(Wob), Way.Rotation().Yaw + 7.f * FMath::Sin(Wob * 0.5f), 6.f * FMath::Cos(Wob)).Quaternion());
-			if (A && FVector::Dist(MidOf(A), T.Pos) < 150.f) { T.Age = T.Life; }
+			if (A && FVector::Dist(MidOf(A), T.Pos) < 150.f)
+			{
+				T.bBack = true; T.Life = T.Age + 0.5f; T.A = (T.Pos + FVector(0.f, 0.f, 50.f) - MidOf(A)).GetSafeNormal() * 34.f;
+				if (T.bMine) { Bite(S, A, 30.f, EyeImpact::Swarm, 0.2f, Way); Got(A); }
+				if (FX) { FX->Blood(T.Pos + FVector(0.f, 0.f, 40.f), -Way, 10, 260.f); }
+				Say(S, TEXT("impact_flesh"), T.Pos, 0.9f, 1.3f, 3500.f);
+			}
 		}
 		if (T.Age >= T.Life)
 		{
@@ -709,6 +950,7 @@ void FEyeClassKit::Fly(AEyeSurvivor* S, FFly& T, float Dt)
 		{
 			if (T.bMine && W) { EyeImpact::FScope Hold(EyeImpact::Blast, 1.4f, FVector::UpVector); W->Detonate(T.B + FVector(0.f, 0.f, 40.f), T.Left, T.Damage, S); }
 			Hoop(FX, T.B + FVector(0.f, 0.f, 30.f), FVector::UpVector, 60.f, FVector::ZeroVector, 2100.f, KitGold, 0.5f, 34, 11.f);
+			Hoop(FX, T.B + FVector(0.f, 0.f, 45.f), FVector::UpVector, 40.f, FVector::ZeroVector, 1500.f, FLinearColor(1.f, 1.f, 0.96f), 0.62f, 40, 22.f);
 			if (FX) { FX->LightShards(T.B + FVector(0.f, 0.f, 60.f), 60, KitGold, 1300.f); FX->Flash(T.B + FVector(0.f, 0.f, 150.f), KitGold, 40.f, 2600.f, 0.35f); }
 			AEyeSurvivor::Shake(S, T.B, 0.7f, 2600.f);
 			Say(S, TEXT("arm_sole_tascabile"), T.B, 1.f, 0.55f, 16000.f);
@@ -720,6 +962,7 @@ void FEyeClassKit::Fly(AEyeSurvivor* S, FFly& T, float Dt)
 	{
 		// la catena esce dalla mano, si avvolge e resta tesa
 		const FVector To = T.On.IsValid() ? MidOf(T.On.Get()) : T.B, From = Hand;
+		if (T.bMine && T.Left >= 1.f && T.On.IsValid()) { const float Pain = T.Left; T.Left = 0.f; T.bBlood = true; Bite(S, T.On.Get(), Pain, EyeImpact::Holy, 0.1f, FVector::UpVector); T.bBlood = false; if (FX) { FX->LightShards(To, 8, KitGold, 260.f); } }
 		const float Reach = FMath::Clamp(T.Age / 0.12f, 0.f, 1.f), Dist = FVector::Dist(From, To);
 		const FVector Way = (To - From).GetSafeNormal();
 		const int32 Num = T.Model.Num(), Links = T.On.IsValid() ? Num - 10 : Num;
@@ -828,8 +1071,17 @@ void FEyeClassKit::Tick(AEyeSurvivor* S, float Dt)
 			else if (P.Next <= 0.f)
 			{
 				P.Next = 0.5f;
-				if (P.bMine) { Bite(S, A, P.Damage, EyeImpact::Acid, 0.02f, FVector::DownVector); if (AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(A); E && !E->IsDead()) { E->SetSlowed(0.55f); } }
-				if (AEyeTerraFX* FX = AEyeTerraFX::Get(S)) { FX->Smoke(MidOf(A), 2, 20.f, FLinearColor(0.22f, 0.5f, 0.08f), 0.8f, 50.f); }
+				if (P.bMine) { Bite(S, A, P.Damage, P.bBlood ? EyeImpact::Blade : EyeImpact::Acid, 0.02f, FVector::DownVector); if (!P.bBlood) if (AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(A); E && !E->IsDead()) { E->SetSlowed(0.55f); } }
+				if (AEyeTerraFX* FX = AEyeTerraFX::Get(S)) 
+				{
+					if (P.bBlood) { FX->Blood(MidOf(A), FMath::VRand(), 9, 200.f); }
+					else
+					{
+						// le vene verdi che si allargano
+						FX->Smoke(MidOf(A), 1, 16.f, FLinearColor(0.22f, 0.5f, 0.08f), 0.8f, 50.f);
+						for (int32 v = 0; v < 5; ++v) { const FVector V0 = MidOf(A) + FMath::VRand() * 20.f, V1 = V0 + FMath::VRand() * 26.f; FX->Beam(V0, V1, KitBug, 1.5f, 0.45f); FX->Beam(V1, V1 + FMath::VRand() * 18.f, KitBug, 1.f, 0.4f); }
+					}
+				}
 			}
 		}
 		else { Fly(S, K.Flies[i], Dt); }
@@ -840,6 +1092,7 @@ void FEyeClassKit::Tick(AEyeSurvivor* S, float Dt)
 			K.Flies.RemoveAt(i);
 		}
 	}
+	if (S->bRemote) { S->GunHeat = FMath::Max(0.f, S->GunHeat - Dt * 0.5f); }
 	for (const FVector& P : K.Eggs) { Larva(S, P, FVector(0.f, 0.f, 420.f), 95.f, true); }
 	for (const FVector& P : K.FarEggs) { Larva(S, P, FVector(0.f, 0.f, 420.f), 0.f, false); }
 	K.Eggs.Reset(); K.FarEggs.Reset();
@@ -852,6 +1105,45 @@ void FEyeClassKit::Tick(AEyeSurvivor* S, float Dt)
 }
 
 // ----------------------------------------------------------------------
+// I rivetti, le catene, gli anelli
+// ----------------------------------------------------------------------
+void FEyeClassKit::Ripple(AEyeTerraFX* FX, const FVector& At, const FVector& Dir, float R, float Grow, const FLinearColor& C, float Life) { Hoop(FX, At, Dir, R, FVector::ZeroVector, Grow, C, Life, 24, 6.f); }
+
+void FEyeClassKit::PinRivet(AEyeSurvivor* S, AActor* Who, const FVector& At, const FVector& Dir, bool bMine)
+{
+	if (!bMine)
+	{
+		float BD = 160.f;
+		for (TActorIterator<AEyeTerraEnemy> It(S->GetWorld()); It; ++It) { const float D = FVector::Dist(It->GetCenter(), At); if (!It->IsDead() && D < BD) { BD = D; Who = *It; } }
+	}
+	if (FVector::DistSquared(At, S->GetActorLocation()) > FMath::Square(20000.f) || (Who && Gone(Who))) { return; }
+	TArray<FFly>& L = Kit(S).Flies;
+	int32 Have = 0, All = 0;
+	for (const FFly& O : L) { All += O.Act == EyeFactionShot::Rivet ? 1 : 0; Have += O.Act == EyeFactionShot::Rivet && Who && O.On.Get() == Who && !O.bDone ? 1 : 0; }
+	if (Have >= 2)
+	{
+		// il terzo: scoppiano
+		for (FFly& O : L) { if (O.Act == EyeFactionShot::Rivet && O.On.Get() == Who) { O.bDone = true; } }
+		if (AEyeTerraFX* FX = AEyeTerraFX::Get(S)) { FX->Fireball(At, 70.f); FX->Sparks(At, -Dir, 26, KitHot, 900.f); FX->Flash(At, KitHot, 12.f, 600.f, 0.1f); }
+		Say(S, TEXT("metal_break"), At, 1.f, 0.8f);
+		if (bMine) { FEyeClassWork::Harm(S, At, 120.f, 90.f, EyeImpact::Shell, 0.9f); S->MarkHit(Gone(Who)); }
+		return;
+	}
+	if (All > 30) { return; }
+	FFly& T = Add(S, EyeFactionShot::Rivet, At, FVector::ZeroVector, Who ? 4.f : 2.2f, 0.f, bMine, nullptr, 1.f);
+	T.On = Who; T.B = Dir; if (Who) { T.A = (At - MidOf(Who)).GetClampedToMaxSize(60.f); }
+}
+
+void FEyeClassKit::Shared(AEyeSurvivor* S, AActor* Who, float Damage)
+{
+	TArray<FFly>& L = Kit(S).Flies;
+	bool bTied = false;
+	for (const FFly& O : L) { if (O.Act == Chains && O.bMine && O.On.Get() == Who) { if (O.bBlood) { return; } bTied = true; } }   // (bBlood: e' gia' il dolore di un altro)
+	if (!bTied || Damage < 2.f) { return; }
+	for (FFly& O : L) { if (O.Act == Chains && O.bMine && O.On.IsValid() && O.On.Get() != Who && O.Age > 0.05f) { O.Left += Damage * 0.5f; } }
+}
+
+// ----------------------------------------------------------------------
 // LE FALCI DEGLI FNORD: la prima arma di ogni classe
 // ----------------------------------------------------------------------
 void FEyeClassKit::BladeOf(const AEyeSurvivor* S, float& Speed, float& Edge, float& Reach, float& Fan)
@@ -860,9 +1152,9 @@ void FEyeClassKit::BladeOf(const AEyeSurvivor* S, float& Speed, float& Edge, flo
 	if (S->GetFaction() != 2 || S->KitKind() <= 0) { return; }
 	switch (S->KitKind())
 	{
-	case 1: Speed = 0.85f; Edge = 2.3f; Reach += 60.f; Fan = 1.8f; break;    // falci reali: larghe
-	case 2: Speed = 1.7f; Edge = 1.5f; Fan = 0.8f; break;                     // doppie falci: velocissime
-	default: Speed = 1.f; Edge = 1.8f; Reach += 45.f; break;                  // falce uncinata
+	case 1: Speed = 1.2f; Edge = 2.67f; Reach += 60.f; Fan = 1.8f; break;    // falci reali: larghe
+	case 2: Speed = 1.95f; Edge = 1.66f; Fan = 0.8f; break;                     // doppie falci: velocissime
+	default: Speed = 1.4f; Edge = 1.87f; Reach += 45.f; break;                  // falce uncinata
 	}
 }
 
@@ -875,19 +1167,80 @@ void FEyeClassKit::Blades(AEyeSurvivor* S, int32 Hits, const FVector& Dir)
 	if (K == 1)
 	{
 		// LA REGINA: il giro completo, prende anche chi sta dietro
-		FEyeClassWork::Harm(S, Chest, 330.f, 70.f, EyeImpact::Claw, 0.8f);
-		Hoop(FX, Chest, FVector::UpVector, 210.f, FVector::ZeroVector, 500.f, FLinearColor(0.5f, 0.12f, 0.08f), 0.16f, 26, 3.f);
+		FEyeClassWork::Harm(S, Chest, 330.f, 90.f, EyeImpact::Claw, 0.8f);
+		Hoop(FX, Chest, FVector::UpVector, 210.f, FVector::ZeroVector, 520.f, KitBug, 0.24f, 30, 4.f);
+		Hoop(FX, Chest - FVector(0.f, 0.f, 14.f), FVector::UpVector, 185.f, FVector::ZeroVector, 460.f, KitBug * 0.5f, 0.32f, 26, 2.5f);
 	}
 	else if (K >= 2 && Hits > 0)
 	{
 		AActor* A = Aimed(S, S->GetEye(), S->Camera->GetForwardVector(), 380.f, 40.f);
-		if (K == 2 && A && FMath::FRand() < 0.4f) { Tear(S, A, Dir); }   // LA VEDOVA: gli arti volano via
+		if (K == 2 && A)
+		{
+			if (FMath::FRand() < 0.55f) { Tear(S, A, Dir); }
+			// il taglio sanguina per tre secondi (uno solo per nemico: si rinnova)
+			FFly* Old = Gone(A) ? nullptr : Kit(S).Flies.FindByPredicate([A](const FFly& O) { return O.Act == Dart && O.bBlood && O.On.Get() == A; });
+			if (Old) { Old->Life = Old->Age + 3.f; }
+			else if (!Gone(A)) { FFly P; P.Act = Dart; P.bStuck = P.bMine = P.bBlood = true; P.Life = 3.f; P.On = A; P.Damage = 7.f; P.Next = 0.5f; P.Pos = MidOf(A); Kit(S).Flies.Add(MoveTemp(P)); }
+		}   // LA VEDOVA: gli arti volano via
 		if (K == 3)
 		{
 			// IL PARASSITA: uncina e beve
-			S->Heal(5.f * Hits);
+			S->Heal(FMath::Min(60.f, 0.5f * 105.f * Hits));
 			if (A && FX) { for (int32 i = 0; i < 3; ++i) { FX->Beam(MidOf(A) + FMath::VRand() * 20.f, Chest - FVector(0.f, 0.f, 20.f), FLinearColor(0.7f, 0.04f, 0.03f), 1.6f, 0.22f); } }
 			if (A && !Gone(A) && FVector::Dist(MidOf(A), Chest) > 150.f) { Bite(S, A, 3.f, EyeImpact::Ion, 0.35f, (Chest - MidOf(A)).GetSafeNormal()); }
 		}
 	}
+}
+
+// ----------------------------------------------------------------------
+// LA RAGNATELA (X, J): ce l'hanno tutti gli Fnord
+// ----------------------------------------------------------------------
+void FEyeClassKit::Web(AEyeSurvivor* S)
+{
+	if (S->WebWait > 0.f || S->bSwarm) { return; }
+	const FVector Eye = S->Camera->GetComponentLocation(), Dir = S->Camera->GetForwardVector();
+	const FVector Muzzle = S->RiteMuzzle();
+	AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Aimed(S, Eye, Dir, 4200.f, 4.f));
+	AEyeSurvivor* O = E ? nullptr : Cast<AEyeSurvivor>(Aimed(S, Eye, Dir, 4200.f, 4.f));
+	if (E && E->IsCelestial()) { E = nullptr; }
+	if (!E && !O)
+	{
+		if (S->ThrowWeb()) { S->WebWait = 0.25f; S->RiteKick[1] = 1.f; }
+		else if (S->bGrapple) { S->DropWeb(false); }
+		else { if (UEyeSfx* X = UEyeSfx::Get(S)) { X->Play2D(TEXT("empty"), 0.5f); } S->ShowMessage(TEXT("NIENTE A CUI AGGANCIARSI ENTRO 80 METRI"), 1.2f); }
+		return;
+	}
+	// un nemico: resta nel bozzolo
+	S->WebWait = S->WebMax = 3.f;
+	S->RiteKick[0] = S->RiteKick[1] = 1.f;
+	AActor* Who = E ? static_cast<AActor*>(E) : static_cast<AActor*>(O);
+	const FVector End = MidOf(Who);
+	Bite(S, Who, 12.f, EyeImpact::Thorn, 0.1f, (End - Muzzle).GetSafeNormal());
+	S->MarkHit(Gone(Who));
+	if (E && !E->IsDead()) { E->Grabbed(3.f, S, true); E->SetSlowed(3.f); }
+	Add(S, Silk, End, FVector::ZeroVector, E ? 3.f : 1.8f, 0.f, true, nullptr, 1.f).On = Who;
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(S)) { FX->Beam(Muzzle, End, KitSilk, 2.4f, 0.35f); }
+	Say(S, TEXT("swing"), S->GetActorLocation(), 0.9f, 1.5f, 2500.f);
+	S->SendShot(EyeFactionShot::NetWeb, Muzzle, { End });
+	UE_LOG(LogTemp, Display, TEXT("EyeMossa: ragnatela su %s"), *Who->GetName());
+}
+
+void FEyeClassKit::WebHeard(AEyeSurvivor* S, const FVector& Muzzle, const FVector& End)
+{
+	if (AEyeTerraFX* FX = AEyeTerraFX::Get(S)) { FX->Beam(Muzzle, End, KitSilk, 4.f, 0.35f); }
+	Say(S, TEXT("swing"), Muzzle, 0.9f, 1.5f, 2500.f);
+	AActor* Who = nullptr; float BD = 260.f;
+	for (TActorIterator<AEyeTerraEnemy> It(S->GetWorld()); It; ++It) { const float D = FVector::Dist(It->GetCenter(), End); if (!It->IsDead() && D < BD) { BD = D; Who = *It; } }
+	TArray<AEyeSurvivor*> Men;
+	EyeNet::Survivors(S, Men);
+	for (AEyeSurvivor* O : Men)
+	{
+		if (!O || O == S || O->IsDead() || O->GetFaction() == S->GetFaction()) { continue; }
+		const float D = FVector::Dist(MidOf(O), End);
+		if (D < BD) { BD = D; Who = O; }
+	}
+	if (!Who) { return; }
+	AEyeSurvivor* O = Cast<AEyeSurvivor>(Who);
+	Add(S, Silk, End, FVector::ZeroVector, O ? 1.8f : 3.f, 0.f, false, nullptr, 1.f).On = Who;
+	if (O && !O->bRemote) { O->WebbedT = 1.8f; O->ShowMessage(TEXT("SEI NELLA RAGNATELA"), 1.2f); }   // il preso sono io: cammino piano
 }

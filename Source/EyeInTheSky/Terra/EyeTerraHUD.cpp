@@ -766,7 +766,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 	if (bScoped)
 	{
 		const float CX = SW * 0.5f, CY = SH * 0.5f, R = SH * 0.44f;
-		const int32 Bands = 90;
+		const int32 Bands = 220;
 		for (int32 i = 0; i < Bands; ++i)
 		{
 			const float Y0 = CY - R + (2.f * R) * i / Bands;
@@ -777,6 +777,49 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 		}
 		DrawRect(FLinearColor::Black, 0, 0, SW, CY - R);
 		DrawRect(FLinearColor::Black, 0, CY + R, SW, SH - (CY + R));
+		if (G.bRite)
+		{
+			// (Claude di Simo) L'OCCHIO DEL FALCO: il cannocchiale del Falconiere. Reticolo rosso, distanza, i nemici con gli angoli
+			const FLinearColor Red(1.f, 0.16f, 0.07f, 0.95f), Dim(1.f, 0.16f, 0.07f, 0.45f);
+			auto Ring = [&](float Rr, float A0, float A1, const FLinearColor& C, float Th) { const int32 N = 48; for (int32 i = 0; i < N; ++i) { const float A = FMath::DegreesToRadians(FMath::Lerp(A0, A1, float(i) / N)), B = FMath::DegreesToRadians(FMath::Lerp(A0, A1, float(i + 1) / N)); DrawLine(CX + FMath::Cos(A) * Rr, CY + FMath::Sin(A) * Rr, CX + FMath::Cos(B) * Rr, CY + FMath::Sin(B) * Rr, C, Th); } };
+			for (int32 k = 0; k < 4; ++k) { Ring(R * 0.985f, 90.f * k + 8.f, 90.f * k + 82.f, Red, 3.f * U); Ring(R * 0.5f, 90.f * k + 20.f, 90.f * k + 70.f, Dim, 1.5f * U); }
+			for (const FVector2D& Dr : { FVector2D(1.f, 0.f), FVector2D(-1.f, 0.f), FVector2D(0.f, 1.f), FVector2D(0.f, -1.f) })
+			{
+				DrawLine(CX + Dr.X * 16.f * U, CY + Dr.Y * 16.f * U, CX + Dr.X * R * 0.42f, CY + Dr.Y * R * 0.42f, Red, 1.6f * U);
+				DrawLine(CX + Dr.X * R * 0.72f, CY + Dr.Y * R * 0.72f, CX + Dr.X * R * 0.97f, CY + Dr.Y * R * 0.97f, Red, 4.f * U);
+				for (int32 k = 1; k <= 5; ++k) { const FVector2D M(CX + Dr.X * R * 0.07f * k + 0.f, CY + Dr.Y * R * 0.07f * k); DrawLine(M.X - Dr.Y * 5.f * U, M.Y - Dr.X * 5.f * U, M.X + Dr.Y * 5.f * U, M.Y + Dr.X * 5.f * U, Dim, 1.4f * U); }
+			}
+			DrawRect(FLinearColor(0.35f, 0.75f, 1.f), CX - 2.f * U, CY - 2.f * U, 4.f * U, 4.f * U);
+			FVector Cam; FRotator CamR;
+			PlayerOwner->GetPlayerViewPoint(Cam, CamR);
+			const FVector Fd = CamR.Vector();
+			float Far = 30000.f;
+			FIntVector V; FVector Vh, Vn;
+			if (const AEyeVoxelWorld* Vw = AEyeVoxelWorld::Get(this)) { if (!Vw->Raycast(Cam, Fd, 30000.f, V, Vh, Vn, Far)) { Far = 30000.f; } }
+			FHitResult Hit;
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(EyeScopeHud), false, P);
+			if (GetWorld()->LineTraceSingleByChannel(Hit, Cam, Cam + Fd * Far, ECC_Visibility, Q)) { Far = Hit.Distance; }
+			Text(Far >= 29900.f ? FString(TEXT("--- m")) : FString::Printf(TEXT("%.0f m"), Far / 100.f), CX + R * 0.52f, CY + R * 0.1f, Red, 0.9f * U);
+			int32 Seen = 0;
+			for (TActorIterator<AEyeTerraEnemy> It(GetWorld()); It && Seen < 14; ++It)
+			{
+				if (It->IsDead() || !It->IsHostileTo(P)) { continue; }
+				const FVector C3 = It->GetCenter(), To = C3 - Cam;
+				const float L = To.Size();
+				if (L < 300.f || L > 30000.f || FVector::DotProduct(To / L, Fd) < 0.94f) { continue; }
+				FVector2D A2, B2;
+				if (!PlayerOwner->ProjectWorldLocationToScreen(C3 + FVector(0.f, 0.f, 95.f), A2) || !PlayerOwner->ProjectWorldLocationToScreen(C3 - FVector(0.f, 0.f, 95.f), B2)) { continue; }
+				const FVector2D M = (A2 + B2) * 0.5f;
+				if (FVector2D::Distance(M, FVector2D(CX, CY)) > R * 0.9f) { continue; }
+				float Vd = L;
+				if (const AEyeVoxelWorld* Vw = AEyeVoxelWorld::Get(this); Vw && Vw->Raycast(Cam, To / L, L - 60.f, V, Vh, Vn, Vd)) { continue; }   // non attraverso i muri
+				++Seen;
+				const float Hh = FMath::Max(9.f * U, 0.5f * FMath::Abs(B2.Y - A2.Y)), Ww = Hh * 0.62f, Lc = Hh * 0.35f;
+				for (const float X : { -1.f, 1.f }) { for (const float Y : { -1.f, 1.f }) { DrawLine(M.X + X * Ww, M.Y + Y * Hh, M.X + X * (Ww - Lc), M.Y + Y * Hh, Red, 2.f * U); DrawLine(M.X + X * Ww, M.Y + Y * Hh, M.X + X * Ww, M.Y + Y * (Hh - Lc), Red, 2.f * U); } }
+			}
+		}
+		else
+		{
 		DrawLine(CX - R, CY, CX + R, CY, FLinearColor(0, 0, 0, 0.9f), 1.5f);
 		DrawLine(CX, CY - R, CX, CY + R, FLinearColor(0, 0, 0, 0.9f), 1.5f);
 		for (int32 k = 1; k <= 4; ++k)
@@ -784,6 +827,7 @@ void AEyeTerraHUD::DrawGame(AEyeSurvivor* P)
 			DrawLine(CX - 8.f * U, CY + k * 30.f * U, CX + 8.f * U, CY + k * 30.f * U, FLinearColor(0, 0, 0, 0.9f), 1.5f);
 		}
 		DrawRect(FLinearColor(1.f, 0.1f, 0.05f), CX - 2.f, CY - 2.f, 4.f, 4.f);
+		}
 	}
 
 	// Il bagliore dell'Occhio (lo hai fissato)

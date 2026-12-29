@@ -45,9 +45,9 @@ namespace
 		{
 			FBind* F = GMap[L][Foot];
 			F[Up] = T2(EKeys::V, TEXT("prima / terza persona"), EKeys::T, TEXT("ruota dei veicoli"));
-			F[Down] = T2(EKeys::H, TEXT("medicina"), EKeys::X, TEXT("ordine alla squadra (guerra eterna: con me)"));
+			F[Down] = T2(EKeys::H, TEXT("medicina"), EKeys::Comma, TEXT("ordine alla squadra (guerra eterna: con me)"));
 			F[Left] = T2(EKeys::P, TEXT("richiamo alla squadra (campagna: abilita' della classe)"), EKeys::End, TEXT("con me"));
-			F[Right] = T2(EKeys::U, TEXT("compagno di fazione"), EKeys::K, TEXT("nave (campagna), filo di seta (Fnord in Conquista)"));
+			F[Right] = T2(EKeys::U, TEXT("compagno di fazione"), EKeys::K, TEXT("nave (campagna), RAGNATELA (Fnord nella guerra eterna)"));
 			F[View] = T2(EKeys::M, TEXT("mappa"), EKeys::Tab, TEXT("zaino e poteri"));
 			F[L3] = Sprint();
 			F[RT] = H(EKeys::LeftMouseButton, TEXT("attacca"));
@@ -550,6 +550,13 @@ void EyePad::ResetButtons()
 	Load();
 	for (int32 c = 0; c < CtxNum; ++c) { for (int32 b = 0; b < Num; ++b) { GPerm[c][b] = (uint8)b; } }
 	SavePerm();
+}
+
+FString EyePad::CastLabel()
+{
+	if (!GActive) { return FString(); }
+	for (int32 b = 0; b < Num; ++b) { const FBind& Bn = BindOf(GCtx, b); if (Bn.Kind == KCast || Bn.bCastTap) { return BtnName(b); } }
+	return FString();
 }
 
 FString EyePad::Label(const FString& Key)

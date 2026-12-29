@@ -10,6 +10,7 @@
 #include "Terra/EyeGiant.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeClassWork.h"
+#include "Terra/EyePad.h"
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeTerraBase.h"
 #include "Terra/EyeTerraItems.h"
@@ -226,8 +227,30 @@ void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 					if (On > 0.f) { I.Arc(Pt, 46.f * U, -90.f, -90.f + 360.f * On, FLinearColor(1.f, 0.96f, 0.8f), 4.5f * U); }
 					else if (Left > 0.f) { I.Arc(Pt, 46.f * U, -90.f, -90.f + 360.f * (1.f - Left / FMath::Max(1.f, W.Cooldown)), C, 3.5f * U); Say.Add({ FString::FromInt(FMath::CeilToInt(Left)), float(Pt.X), Y - 14.f * U, 0.62f, White, 1 }); }
 					EyeArt::Badge(I, F, 9 + Code, Pg, 1.05f * U, true, false, 0.9f);
-					Say.Add({ FString(bWar ? TEXT("Q") : TEXT("P")), float(Pt.X), Y + 40.f * U, 0.42f, White, 1 });   // il tasto sempre in vista
-					if (bNames) { Say.Add({ FString(W.Name), float(Pt.X), Y - 76.f * U, 0.34f, C, 1 }); Say.Add({ FString(FEyeClassWork::Gift(F, P->GetKind()).Name), float(Pg.X), Y + 38.f * U, 0.3f, C, 1 }); }
+					// (Claude di Simo) il tasto SOTTO l'icona, in un tasto disegnato: prima ci finiva coperto
+					auto Cap = [&](const FString& Key, const FVector2D& At, const FLinearColor& Ink)
+					{
+						const float W2 = (Key.Len() > 2 ? 9.f + 5.5f * Key.Len() : 14.f) * U, H2 = 12.f * U;
+						I.Quad(At + FVector2D(-W2, -H2), At + FVector2D(W2, -H2), At + FVector2D(W2, H2), At + FVector2D(-W2, H2), FLinearColor(0.01f, 0.01f, 0.01f, 0.8f));
+						I.Poly({ At + FVector2D(-W2, -H2), At + FVector2D(W2, -H2), At + FVector2D(W2, H2), At + FVector2D(-W2, H2), At + FVector2D(-W2, -H2) }, Ink, 1.8f * U);
+						Say.Add({ Key, float(At.X), float(At.Y) - 11.f * U, 0.46f, White, 1 });
+					};
+					FString KeyQ(bWar ? TEXT("Q") : TEXT("P"));
+					if (EyePad::IsActive()) { if (const FString L = EyePad::CastLabel(); !L.IsEmpty()) { KeyQ = L; } }
+					Cap(KeyQ, FVector2D(Pt.X, Y + 64.f * U), C);
+					if (F == 2)
+					{
+						// la ragnatela di tutti gli Fnord, col suo tasto
+						const FVector2D Pw(X0 + Gap, Y + 8.f * U);
+						const float Wt = P->GetWebWait();
+						EyeArt::Badge(I, F, 45, Pw, 1.05f * U, true, Wt > 0.f && P->GetWebWait() > 0.f);
+						if (Wt > 0.f) { I.Arc(Pw, 31.f * U, -90.f, -90.f + 360.f * (1.f - Wt), C, 3.f * U); }
+						FString KeyX(TEXT("X"));
+						if (EyePad::IsActive()) { if (const FString L = EyePad::Label(TEXT("K")); !L.IsEmpty()) { KeyX = L; } }
+						Cap(KeyX, FVector2D(Pw.X, Y + 64.f * U), C);
+						if (bNames) { Say.Add({ TEXT("RAGNATELA"), float(Pw.X), Y - 50.f * U, 0.3f, C, 1 }); }
+					}
+					if (bNames) { Say.Add({ FString(W.Name), float(Pt.X), Y - 76.f * U, 0.34f, C, 1 }); Say.Add({ FString(FEyeClassWork::Gift(F, P->GetKind()).Name), float(Pg.X), Y - 50.f * U, 0.3f, C, 1 }); }
 				}
 				const bool bClass = P->GetKind() > 0;
 				const float CD = P->GetAbilityCooldown();
@@ -258,6 +281,12 @@ void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 		// -------------------------------------------------------------- attorno al mirino
 		const FVector2D O(SW * 0.5f, SH * 0.5f);
 		const bool bWheel = P->IsWheelOpen() || P->IsPowerWheelOpen();
+		if (!bWheel && P->GetAimAlpha() >= 0.35f && G.bRite && !G.bScope && !P->IsBuilding())
+		{
+			// (Claude di Simo) mirando con le armi delle classi resta un puntino coi quattro segni
+			I.Arc(O, 2.2f * U, 0.f, 360.f, White, 2.2f * U);
+			for (const FVector2D& X : { FVector2D(1.f, 0.f), FVector2D(-1.f, 0.f), FVector2D(0.f, 1.f), FVector2D(0.f, -1.f) }) { I.Soft(O + X * 9.f * U, O + X * 17.f * U, C, 2.2f * U); }
+		}
 		if (!bWheel && P->GetAimAlpha() < 0.35f && !P->IsBuilding())
 		{
 			const FLinearColor D = C.CopyWithNewOpacity(0.5f);
@@ -276,6 +305,11 @@ void AEyeTerraHUD::DrawVisor(AEyeSurvivor* P)
 					I.Soft(O + FVector2D(X * W * 1.07f, 4.f * U), O + FVector2D(X * W * 0.82f, 8.f * U), D, 2.6f * U);
 				}
 			}
+		}
+		if (P->GetNeedle() > 0.f && !bWheel)
+		{
+			const float V = P->GetNeedle();
+			I.Arc(O, 30.f * U, 0.f, 360.f, Off, 5.f * U); I.Arc(O, 30.f * U, -90.f, -90.f + 360.f * V, V >= 1.f ? White : Shot, (V >= 1.f ? 6.f : 4.5f) * U);
 		}
 		if (P->IsReloading() && !bWheel)
 		{

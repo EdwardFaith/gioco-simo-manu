@@ -35,14 +35,14 @@ namespace EyeFactionShot
 	{
 		static const FLinearColor Gd(1.f, 0.8f, 0.3f), Bg(0.4f, 1.f, 0.1f);
 		static const FLinearColor C[NumAct] = { FLinearColor(1.f, 0.75f, 0.35f), FLinearColor(1.f, 0.6f, 0.25f), FLinearColor(1.f, 0.36f, 0.05f), FLinearColor(1.f, 0.55f, 0.15f),
-			FLinearColor(0.75f, 0.85f, 1.f), FLinearColor(1.f, 0.12f, 0.06f), FLinearColor(1.f, 0.42f, 0.1f), FLinearColor(1.f, 0.62f, 0.12f), Gd, Gd, Gd, Gd, Gd, Gd, Gd, Gd, Gd, Bg, Bg, FLinearColor(0.92f, 0.95f, 0.88f), Bg, Bg, Bg, Bg };
+			FLinearColor(0.75f, 0.85f, 1.f), FLinearColor(0.15f, 0.5f, 1.f), FLinearColor(1.f, 0.42f, 0.1f), FLinearColor(1.f, 0.62f, 0.12f), Gd, Gd, Gd, Gd, Gd, Gd, Gd, Gd, Gd, Bg, Bg, FLinearColor(0.92f, 0.95f, 0.88f), Bg, Bg, Bg, Bg, Bg, FLinearColor(1.f, 0.38f, 0.08f), FLinearColor(1.f, 0.72f, 0.3f) };
 		return C[Act < NumAct ? Act : 0];
 	}
 
 	uint8 ArmBlow(uint8 Act)
 	{
 		static const uint8 B[NumAct] = { EyeImpact::Heavy, EyeImpact::Blunt, EyeImpact::Fire, EyeImpact::Shell, EyeImpact::Ion, EyeImpact::Rail, EyeImpact::Claw, EyeImpact::Beam,
-			EyeImpact::Holy, EyeImpact::Beam, EyeImpact::Holy, EyeImpact::Blade, EyeImpact::Blade, EyeImpact::Blast, EyeImpact::Holy, EyeImpact::Holy, EyeImpact::Holy, EyeImpact::Claw, EyeImpact::Acid, EyeImpact::Thorn, EyeImpact::Blade, EyeImpact::Thorn, EyeImpact::Acid, EyeImpact::Swarm };
+			EyeImpact::Holy, EyeImpact::Beam, EyeImpact::Holy, EyeImpact::Blade, EyeImpact::Blade, EyeImpact::Blast, EyeImpact::Holy, EyeImpact::Holy, EyeImpact::Holy, EyeImpact::Claw, EyeImpact::Acid, EyeImpact::Thorn, EyeImpact::Blade, EyeImpact::Thorn, EyeImpact::Acid, EyeImpact::Swarm, EyeImpact::Acid, EyeImpact::Heavy, EyeImpact::Rifle };
 		return B[Act < NumAct ? Act : 0];
 	}
 
@@ -71,35 +71,35 @@ namespace EyeFactionShot
 		// LE NOVE CLASSI: tre armi ciascuna (decise da Simo il 27/12/2026). Quelle che volano stanno in Terra/EyeClassKit.cpp, i colpi dritti in EyeRobotArms.cpp
 		static const FAttack Arm[9][3] = {
 			// SEGUACI: Fonditore, Artigliere, Falconiere
-			{ { TEXT("MAGLIO"),        1.5f, 1, 170.f, 0.0f, false,  1, 0.0f, 2.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Bullet, TEXT("land"),        Hammer },
-			  { TEXT("RIVETTATRICE"),  7.0f, 1,  38.f, 1.3f, true,  28, 1.5f, 1.4f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Bullet, TEXT("arm_pesante"),   Shoot },
-			  { TEXT("COLATA"),       13.0f, 1,  19.f, 3.0f, true,  80, 1.8f, 0.2f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Fire,   TEXT("arm_drago"), Pour } },
-			{ { TEXT("OBICE"),         0.9f, 1, 210.f, 0.3f, false,  4, 2.4f, 8.0f, 0.f, 0.f, 4200.f, 0.f, 330.f,  0.f, Bullet, TEXT("arm_mortaio"), Lob },
-			  { TEXT("ROTANTE"),      18.0f, 1,  17.f, 2.4f, true, 130, 2.6f, 0.5f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Bullet, TEXT("arm_gatling"),   Shoot },
-			  { TEXT("CONTRACCOLPO"),  0.9f, 1,  70.f, 0.0f, false,  2, 1.6f, 7.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Pulse,  TEXT("arm_bordata"), Push } },
-			{ { TEXT("IMPULSO"),       2.2f, 1, 125.f, 0.1f, false,  9, 1.4f, 3.0f, 0.f, 0.f,    0.f, 0.f,   0.f, 34.f, Rail,   TEXT("arm_precisione_raggi"),   Tag },
-			  { TEXT("ARTIGLIO A RAZZO"), 0.9f, 1, 85.f, 0.0f, false, 2, 1.5f, 4.0f, 0.f, 0.f,   0.f, 0.f,   0.f,  0.f, Bolt,   TEXT("arm_balestra"), Claw },
-			  { TEXT("FASCIO"),       12.0f, 1,  21.f, 0.0f, true,  60, 1.6f, 0.2f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Laser,  TEXT("arm_raggio_continuo"), Mend } },
+			{ { TEXT("MAGLIO"),        1.8f, 1, 240.f, 0.0f, false,  1, 0.0f, 2.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Bullet, TEXT("land"),        Hammer },
+			  { TEXT("RIVETTATRICE"),  7.0f, 1,  34.f, 1.1f, true,  28, 1.5f, 1.4f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Bullet, TEXT("arm_pesante"),   Rivet },
+			  { TEXT("COLATA"),       13.0f, 1,  24.f, 3.0f, true,  80, 1.8f, 0.2f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Fire,   TEXT("arm_drago"), Pour } },
+			{ { TEXT("OBICE"),         1.1f, 1, 260.f, 0.3f, false,  4, 2.4f, 8.0f, 0.f, 0.f, 4200.f, 0.f, 400.f,  0.f, Bullet, TEXT("arm_mortaio"), Lob },
+			  { TEXT("ROTANTE"),      18.0f, 1,  20.f, 2.4f, true, 130, 2.6f, 0.5f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Bullet, TEXT("arm_gatling"),   Gatling },
+			  { TEXT("CONTRACCOLPO"),  1.3f, 1, 110.f, 0.0f, false,  2, 1.6f, 7.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Pulse,  TEXT("arm_bordata"), Push } },
+			{ { TEXT("IMPULSO"),       2.2f, 1, 150.f, 0.1f, false,  9, 1.4f, 3.0f, 160.f, 45.f,    0.f, 0.f,   0.f, 34.f, Rail,   TEXT("arm_precisione_raggi"),   Tag },
+			  { TEXT("ARTIGLIO A RAZZO"), 1.3f, 1, 110.f, 0.0f, false, 2, 1.5f, 4.0f, 0.f, 0.f,   0.f, 0.f,   0.f,  0.f, Bolt,   TEXT("arm_balestra"), Claw },
+			  { TEXT("FASCIO"),       12.0f, 1,  24.f, 0.0f, true,  60, 1.6f, 0.2f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Laser,  TEXT("arm_raggio_continuo"), Mend } },
 			// FEDELI: Giudice, Arcangelo, Cantore
-			{ { TEXT("LANCIA"),        2.0f, 1, 230.f, 0.0f, false,  1, 2.6f, 6.0f, 300.f, 75.f, 0.f, 0.f,   0.f,  0.f, EyeShotFx::Halo, TEXT("arm_doppia_croce"), LanceThrow },
-			  { TEXT("BILANCIA"),     12.0f, 1,  17.f, 0.0f, true,  70, 1.6f, 0.2f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Laser,  TEXT("arm_raggi"), Scale },
-			  { TEXT("CATENE"),        1.0f, 1,  45.f, 0.0f, false,  3, 2.0f, 2.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, EyeShotFx::Halo, TEXT("arm_dardo_sole"), Chains } },
-			{ { TEXT("PIUME LAMA"),    6.0f, 1,  44.f, 0.5f, true,  26, 1.4f, 1.0f, 0.f, 0.f, 11000.f, 0.f,  0.f, 40.f, EyeShotFx::Halo, TEXT("arm_lacrima"), Feather },
-			  { TEXT("AUREOLA TAGLIENTE"), 1.5f, 1, 160.f, 0.0f, false, 1, 4.0f, 4.0f, 0.f, 0.f, 0.f, 0.f,   0.f,  0.f, EyeShotFx::Halo, TEXT("arm_aureola"), HaloBlade },
-			  { TEXT("STELLA CADENTE"), 0.8f, 1, 330.f, 0.0f, false, 2, 3.4f, 2.0f, 0.f, 0.f,    0.f, 0.f, 480.f, 34.f, EyeShotFx::Halo, TEXT("arm_occhio_giudizio"), StarFall } },
-			{ { TEXT("VOCE"),          2.6f, 1,  78.f, 0.0f, false, 14, 1.4f, 2.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, EyeShotFx::Halo, TEXT("arm_tromba"), Voice },
-			  { TEXT("CAMPANA"),       1.3f, 1,  95.f, 0.0f, false,  3, 1.9f, 4.0f, 0.f, 0.f, 2300.f, 0.f,   0.f,  0.f, EyeShotFx::Halo, TEXT("arm_doppia_croce"), Bell },
-			  { TEXT("ORGANO"),        1.3f, 5,  42.f, 0.0f, false,  5, 1.8f, 3.0f, 0.f, 0.f, 2600.f, 0.f,   0.f,  0.f, EyeShotFx::Halo, TEXT("arm_sole_tascabile"), Organ } },
+			{ { TEXT("LANCIA"),        2.0f, 1, 300.f, 0.0f, false,  1, 2.6f, 6.0f, 300.f, 75.f, 0.f, 0.f,   0.f,  0.f, EyeShotFx::Halo, TEXT("arm_doppia_croce"), LanceThrow },
+			  { TEXT("BILANCIA"),     12.0f, 1,  20.f, 0.0f, true,  70, 1.6f, 0.2f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Laser,  TEXT("arm_raggi"), Scale },
+			  { TEXT("CATENE"),        1.4f, 1,  80.f, 0.0f, false,  3, 2.0f, 2.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, EyeShotFx::Halo, TEXT("arm_dardo_sole"), Chains } },
+			{ { TEXT("PIUME LAMA"),    6.0f, 1,  48.f, 0.5f, true,  26, 1.4f, 1.0f, 0.f, 0.f, 11000.f, 0.f,  0.f, 40.f, EyeShotFx::Halo, TEXT("arm_lacrima"), Feather },
+			  { TEXT("AUREOLA TAGLIENTE"), 1.5f, 1, 190.f, 0.0f, false, 1, 4.0f, 4.0f, 0.f, 0.f, 0.f, 0.f,   0.f,  0.f, EyeShotFx::Halo, TEXT("arm_aureola"), HaloBlade },
+			  { TEXT("STELLA CADENTE"), 0.8f, 1, 400.f, 0.0f, false, 2, 3.4f, 2.0f, 0.f, 0.f,    0.f, 0.f, 500.f, 34.f, EyeShotFx::Halo, TEXT("arm_occhio_giudizio"), StarFall } },
+			{ { TEXT("VOCE"),          2.6f, 1,  90.f, 0.0f, false, 14, 1.4f, 2.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, EyeShotFx::Halo, TEXT("arm_tromba"), Voice },
+			  { TEXT("CAMPANA"),       1.6f, 1, 150.f, 0.0f, false,  3, 1.9f, 4.0f, 0.f, 0.f, 2300.f, 0.f,   0.f,  0.f, EyeShotFx::Halo, TEXT("arm_doppia_croce"), Bell },
+			  { TEXT("ORGANO"),        1.5f, 5,  50.f, 0.0f, false,  5, 1.8f, 3.0f, 0.f, 0.f, 2600.f, 0.f,   0.f,  0.f, EyeShotFx::Halo, TEXT("arm_sole_tascabile"), Organ } },
 			// FNORD: Regina, Vedova, Parassita
-			{ { TEXT("FALCI REALI"),   2.0f, 1, 110.f, 0.0f, true,   0, 0.0f, 0.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Thorn,  TEXT("swing"), Blades },
-			  { TEXT("LARVE"),         1.3f, 2, 100.f, 0.0f, false,  4, 2.0f, 2.5f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Acid,   TEXT("arm_uovo"), LarvaRun },
-			  { TEXT("SETA"),          1.4f, 1,  12.f, 0.0f, false,  4, 1.6f, 1.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Thorn,  TEXT("arm_sputa_acido"), Silk } },
-			{ { TEXT("DOPPIE FALCI"),  4.0f, 1,  70.f, 0.0f, true,   0, 0.0f, 0.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Thorn,  TEXT("swing"), Blades },
-			  { TEXT("FILO TAGLIENTE"), 1.8f, 1, 220.f, 0.0f, false, 3, 2.4f, 1.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Thorn,  TEXT("arm_balestra"), Wire },
-			  { TEXT("DARDO VELENOSO"), 1.5f, 1, 105.f, 0.0f, false, 6, 1.5f, 3.0f, 0.f, 0.f, 16000.f, 0.f,  0.f, 34.f, Thorn,  TEXT("arm_spina_nido"), Dart } },
-			{ { TEXT("FALCE UNCINATA"), 2.4f, 1, 90.f, 0.0f, true,   0, 0.0f, 0.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Thorn,  TEXT("swing"), Blades },
-			  { TEXT("BAVA ACIDA"),    4.0f, 1,  36.f, 1.0f, true,  18, 1.6f, 1.5f, 0.f, 0.f, 3300.f, 200.f, 0.f,  0.f, Acid,   TEXT("arm_spore"), Spit },
-			  { TEXT("ZECCHE"),        2.4f, 1,  25.f, 0.8f, false,  6, 1.6f, 2.0f, 0.f, 0.f, 4200.f, 0.f,   0.f,  0.f, Swarm,  TEXT("arm_mozze_nido"), TickBug } } };
+			{ { TEXT("FALCI REALI"),   2.0f, 1, 140.f, 0.0f, true,   0, 0.0f, 0.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Thorn,  TEXT("swing"), Blades },
+			  { TEXT("LARVE"),         1.6f, 2, 120.f, 0.0f, false,  4, 2.0f, 2.5f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Acid,   TEXT("arm_uovo"), LarvaRun },
+			  { TEXT("AGO ACIDO"),     1.6f, 1, 290.f, 0.0f, false,  4, 1.7f, 5.0f, 500.f, 65.f,  0.f, 0.f,   0.f, 34.f, Acid,   TEXT("arm_spina_nido"), Needle } },
+			{ { TEXT("DOPPIE FALCI"),  4.0f, 1,  80.f, 0.0f, true,   0, 0.0f, 0.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Thorn,  TEXT("swing"), Blades },
+			  { TEXT("FILO TAGLIENTE"), 1.8f, 1, 260.f, 0.0f, false, 3, 2.4f, 1.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Thorn,  TEXT("arm_balestra"), Wire },
+			  { TEXT("DARDO VELENOSO"), 1.5f, 1, 120.f, 0.0f, false, 6, 1.5f, 3.0f, 0.f, 0.f, 16000.f, 0.f,  0.f, 34.f, Thorn,  TEXT("arm_spina_nido"), Dart } },
+			{ { TEXT("FALCE UNCINATA"), 2.4f, 1, 105.f, 0.0f, true,   0, 0.0f, 0.0f, 0.f, 0.f,    0.f, 0.f,   0.f,  0.f, Thorn,  TEXT("swing"), Blades },
+			  { TEXT("BAVA ACIDA"),    4.0f, 1,  42.f, 1.0f, true,  18, 1.6f, 1.5f, 0.f, 0.f, 3300.f, 200.f, 0.f,  0.f, Acid,   TEXT("arm_spore"), Spit },
+			  { TEXT("ZECCHE"),        2.4f, 1,  35.f, 0.8f, false,  6, 1.6f, 2.0f, 0.f, 0.f, 4200.f, 0.f,   0.f,  0.f, Swarm,  TEXT("arm_mozze_nido"), TickBug } } };
 		if (Slot < 0 || Slot >= AEyeSurvivor::NumGuns) { return nullptr; }
 		if (Kind >= 1 && Kind <= 3 && Faction >= 0 && Faction <= 2) { return Slot < 3 ? &Arm[Faction * 3 + Kind - 1][Slot] : nullptr; }
 		return Faction == EyeFaction::Faithful ? &Holy[Slot] : (Faction == EyeFaction::Fnord ? &Bug[Slot] : nullptr);
@@ -184,9 +184,12 @@ void AEyeSurvivor::TakeAttacks(int32 F)
 		G.Arsenal = -1; G.Tracer = EyeFactionShot::Color(F); G.Sound = A.Sound; G.Reach = 290.f;
 	}
 	ReloadTimer = PumpTimer = 0.f;
+	NextGun = -1; NeedleT = FireBuf = 0.f;
 	if (Kd > 0)
 	{
-		for (int32 i = 0; i < 3; ++i) { Guns[i].bMelee = EyeFactionShot::Get(F, i, Kd)->Act == EyeFactionShot::Blades; Guns[i].bRite = !Guns[i].bMelee; Guns[i].BlockDamage = EyeFactionShot::Get(F, i, Kd)->Act == EyeFactionShot::Shoot ? 1 : 2; Guns[i].Tracer = EyeFactionShot::ArmColor(EyeFactionShot::Get(F, i, Kd)->Act); }
+		for (int32 i = 0; i < 3; ++i) { Guns[i].ReloadTime *= 0.72f; GunAway[i] = 0.f; }   // (Claude di Simo) meno legnose: si ricarica piu' in fretta
+		for (int32 i = 0; i < 3; ++i) { Guns[i].bMelee = EyeFactionShot::Get(F, i, Kd)->Act == EyeFactionShot::Blades; Guns[i].bRite = !Guns[i].bMelee; Guns[i].bScope = EyeFactionShot::Get(F, i, Kd)->Act == EyeFactionShot::Tag;   // l'Impulso ha il cannocchiale
+			 Guns[i].BlockDamage = EyeFactionShot::Get(F, i, Kd)->Act >= EyeFactionShot::Rivet ? 1 : 2; Guns[i].Tracer = EyeFactionShot::ArmColor(EyeFactionShot::Get(F, i, Kd)->Act); }
 	}
 	Current = F == EyeFaction::Fnord && Kd <= 0 ? 3 : 0;   // gli Fnord partono con le falci
 	DressRobot();
@@ -195,9 +198,11 @@ void AEyeSurvivor::TakeAttacks(int32 F)
 FVector AEyeSurvivor::RiteMuzzle() const
 {
 	const FVector Eye = Camera->GetComponentLocation(), Fwd = Camera->GetForwardVector();
+	if (bScopeHid) { return Eye + Fwd * 90.f - Camera->GetUpVector() * 12.f; }   // dentro il cannocchiale il braccio non si vede
 	if (IsRobot())
 	{
 		// dalla bocca dell'arma che ha in mano
+		if (FVector Mz; !bThirdShown && Morph.Muzzle(Current, 0, Mz)) { return GunToView(Mz); }
 		if (!bThirdShown && Guns[Current].Muzzle && Guns[Current].Model->IsVisible()) { return GunToView(Guns[Current].Muzzle->GetComponentLocation()); }
 		return Eye + Fwd * 70.f + Camera->GetRightVector() * 22.f - Camera->GetUpVector() * 22.f;
 	}
@@ -208,6 +213,7 @@ FVector AEyeSurvivor::RiteMuzzle() const
 		if (!bThirdShown && Claw && Claw->IsVisible()) { return GunToView(Claw->GetComponentLocation()); }
 		return Eye + Fwd * 60.f + Camera->GetRightVector() * (RiteHand ? 22.f : -22.f) - Camera->GetUpVector() * 24.f;
 	}
+	if (FVector Mz; !bThirdShown && Morph.Muzzle(Current, 0, Mz)) { return GunToView(Mz); }
 	const float Side = RiteHand ? 1.f : -1.f;
 	if (!bThirdShown && MeleeHand[RiteHand ? 3 : 1] && MeleeHand[RiteHand ? 3 : 1]->IsVisible()) { return GunToView(MeleeHand[RiteHand ? 3 : 1]->GetComponentLocation() + Fwd * 12.f); }
 	return Eye + Fwd * 60.f + Camera->GetRightVector() * Side * 24.f - Camera->GetUpVector() * 20.f;
@@ -304,19 +310,14 @@ void AEyeSurvivor::RiteHeard(const FEyeNetShot& Shot)
 		int32 k = 0;
 		for (const FVector_NetQuantize& E : Shot.Ends)
 		{
-			if (A->Act == EyeFactionShot::Lob)
-			{
-				FAcidBlob B;
-				B.Pos = Shot.Muzzle; B.Vel = E; B.Boom = A->Explode; B.Life = 7.f; B.bOnlyShow = true;
-				if (Blobs.Num() < 60) { Blobs.Add(B); }
-			}
-			else if (A->Act == EyeFactionShot::Spit)
+			if (A->Act == EyeFactionShot::Mend || A->Act == EyeFactionShot::Gatling) { GunHeat = FMath::Min(1.f, GunHeat + (A->Act == EyeFactionShot::Mend ? 0.09f : 0.03f)); }
+			if (A->Act == EyeFactionShot::Spit)
 			{
 				FAcidBlob B;
 				B.Pos = Shot.Muzzle; B.Vel = E; B.Pool = A->Pool; B.bOnlyShow = true;
 				if (Blobs.Num() < 60) { Blobs.Add(B); }
 			}
-			else { ArmLook(*A, Shot.Muzzle, E, k); }
+			else { ArmLook(*A, Shot.Muzzle, E, k); if (A->Act == EyeFactionShot::Rivet) { FEyeClassKit::PinRivet(this, nullptr, E, (E - FVector(Shot.Muzzle)).GetSafeNormal(), false); } }
 			++k;
 		}
 		if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play(A->Sound, Shot.Muzzle, 1.f, FMath::FRandRange(0.95f, 1.05f), 20000.f); }
@@ -443,6 +444,13 @@ void AEyeSurvivor::RitePose(int32 s, FVector& At, FRotator& Rot) const
 	Rot = FRotator(bLow ? 18.f : 44.f + 2.f * FMath::Sin(T * 1.2f + s * 2.f), -Side * 10.f, Side * 14.f);
 	At += FVector(15.f, -Side * 5.f, 6.f) * K;
 	Rot.Pitch += 26.f * K;
+	if (s == 1 && Morph.IsOn() && Current < 3)
+	{
+		// (Claude di Simo) la destra porta l'arma: distesa in avanti, piu' di lato, e la spinge quando colpisce
+		At = FVector(35.f + 1.4f * Walk + 9.f * K, 17.f + 0.4f * FMath::Sin(T * 0.9f), -17.f + 0.5f * FMath::Sin(T * 1.5f) - FMath::Abs(Walk) * 0.8f + 2.f * K);
+		Rot = FRotator(7.f + 1.5f * FMath::Sin(T * 1.2f) - 9.f * K, -6.f, 5.f * FMath::Sin(T * 0.7f));
+		const float B = Morph.Busy(); At += FVector(-3.f, -3.f, 3.f) * B; Rot.Pitch += 16.f * B;
+	}
 	At += FVector(6.f, -Side * 5.f, 2.f) * AimAlpha;
 	if (ReloadTimer > 0.f)
 	{

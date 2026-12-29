@@ -5,6 +5,7 @@
 //   Seguaci e Fedeli: niente (lo schianto e le due armi li ha tolti Simo il 2026-12-26).
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeImpact.h"
+#include "Terra/EyeClassKit.h"
 #include "Terra/EyeTerraEnemy.h"
 #include "Terra/EyeSfx.h"
 #include "Terra/EyeTerraFX.h"
@@ -109,18 +110,8 @@ void AEyeSurvivor::UpdateFactionJump(float Dt, bool bGround, bool bLocked, bool 
 	const bool bCan = !bLocked && !bInWater && !bDeck && !bDead;
 
 	// ---------------- FNORD: IL RAMPINO ----------------
-	if (Faction == 2 && In.bFactionKey && bCan)
-	{
-		if (!ThrowWeb())
-		{
-			if (bGrapple) { DropWeb(false); }
-			else
-			{
-				if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("empty"), 0.5f); }
-				ShowMessage(TEXT("NIENTE A CUI AGGANCIARSI ENTRO 80 METRI"), 1.2f);
-			}
-		}
-	}
+	WebWait = FMath::Max(0.f, WebWait - Dt);
+	if (Faction == 2 && In.bFactionKey && bCan) { FEyeClassKit::Web(this); }   // (Claude di Simo) X o J: su un nemico il bozzolo, sul resto il rampino
 	if (bGrapple && ((Faction != 2 && !IsRobot()) || !bCan)) { DropWeb(false); }   // (Claude di Simo) il cavo dell'arpione dei robot e' lo stesso filo
 	if (bGrapple)
 	{

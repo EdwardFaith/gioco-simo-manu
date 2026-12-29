@@ -29,7 +29,7 @@ namespace EyeFactionShot
 	/** Le armi nel braccio dei robot: Shoot un colpo dritto, le altre sono mosse loro. */
 	enum EAct : uint8 { Shoot = 0, Hammer, Pour, Lob, Push, Tag, Claw, Mend,
 		LanceThrow, Scale, Chains, Feather, HaloBlade, StarFall, Voice, Bell, Organ,          // Fedeli
-		Blades, LarvaRun, Silk, Wire, Dart, Spit, TickBug, NumAct };                          // Fnord
+		Blades, LarvaRun, Silk, Wire, Dart, Spit, TickBug, Needle, Rivet, Gatling, NumAct };                          // Fnord
 	/** L'attacco di quel posto, o niente se si usano le armi. Kind: la classe (1..3, vedi AEyeSurvivor::KitKind): tre armi e basta. */
 	EYEINTHESKY_API const FAttack* Get(int32 Faction, int32 Slot, int32 Kind = 0);
 	EYEINTHESKY_API FLinearColor ArmColor(uint8 Act);
@@ -41,7 +41,7 @@ namespace EyeFactionShot
 	EYEINTHESKY_API float Bore(AEyeVoxelWorld* W, const FVector& At, const FVector& Dir, float Max, float Radius);
 
 	/** Per la rete (FEyeNetShot::Gun). */
-	constexpr uint8 NetHoly = 230, NetAcid = 231, NetArm = 232;
+	constexpr uint8 NetHoly = 230, NetAcid = 231, NetArm = 232, NetWeb = 244;
 	inline uint8 NetFor(int32 Faction) { return Faction == 1 ? NetHoly : (Faction == 2 ? NetAcid : NetArm); }
 	constexpr float AcidGravity = 700.f;
 }

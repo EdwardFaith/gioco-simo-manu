@@ -5,8 +5,10 @@
 //   IL FALCONIERE:  l'IMPULSO segna i bersagli, l'ARPIONE tira a se' i nemici o te verso i muri, il FASCIO ripara mezzi e alleati e brucia i nemici
 // Nella campagna restano le armi e il corpo di prima (AEyeSurvivor::GetKind da' 0).
 #include "Terra/EyeSurvivor.h"
+#include "Engine/StaticMesh.h"
 #include "Terra/EyeWar.h"
 #include "Terra/EyeFactionShot.h"
+#include "Terra/EyeClassKit.h"
 #include "Terra/EyeClassWork.h"
 #include "Terra/EyeFrontline.h"
 #include "Terra/EyeShotFx.h"
@@ -45,69 +47,54 @@ int32 AEyeSurvivor::KitKind() const
 	return bRemote || bAsk || EyeFrontline::On(this) ? GetKind() : 0;
 }
 
-/** Il tamburo con le tre armi sull'avambraccio destro che si vede in prima persona: gli stessi modelli del corpo intero. */
+/** Le tre armi della classe in prima persona: gli stessi pezzi del corpo intero (Terra/EyeMorphArms.h). */
 void AEyeSurvivor::BuildFpDrum()
 {
-	FpDrum = nullptr;
-	for (TWeakObjectPtr<USceneComponent>& S : FpArm) { S = nullptr; }
-	if (!IsRobot() || bRemote || bRobotGuns || !MeleeHand[3]) { return; }   // (Claude di Manu) con le armi in mano il tamburo sul braccio non serve
-	static const TCHAR* const Pre[3] = { TEXT("KF_"), TEXT("KA_"), TEXT("KN_") };
-	const FString P = Pre[FMath::Clamp(GetKind(), 1, 3) - 1];
-	auto Mk = [this](USceneComponent* On, UStaticMesh* SM) -> USceneComponent*
+	Morph.Reset();
+	const int32 Kd = GetKind();
+	if (bRemote || !KitKind() || !FEyeMorphArms::Has(Faction, Kd)) { return; }
+	const bool bBug = Faction == EyeFaction::Fnord;
+	if (IsRobot() && MeleeHand[3])
 	{
-		USceneComponent* C = nullptr;
-		if (SM)
-		{
-			UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
-			M->SetStaticMesh(SM); M->SetCollisionEnabled(ECollisionEnabled::NoCollision); M->SetCastShadow(false);
-			C = M;
-		}
-		else { C = NewObject<USceneComponent>(this); }
-		C->SetupAttachment(On); C->RegisterComponent(); C->SetVisibility(On->IsVisible(), false);
-		FactionExtras.Add(C);
-		return C;
-	};
-	for (int32 g = 0; g < 2; ++g)
-	{
-		// la mano aperta e il pugno sono due modelli: il tamburo sta su quella che si vede (UpdateFpDrum lo sposta)
-		if (g == 0) { continue; }
-		USceneComponent* D = Mk(MeleeHand[3], nullptr);
-		D->SetRelativeScale3D(FVector(0.62f));
-		Mk(D, EyeAssets::CloseBody(*(P + TEXT("Tamburo"))));
-		for (int32 i = 0; i < 3; ++i)
-		{
-			USceneComponent* A = Mk(D, nullptr);
-			Mk(A, EyeAssets::CloseBody(*FString::Printf(TEXT("%sArma%d"), *P, i + 1)));
-			FpArm[i] = A;
-		}
-		FpDrum = D;
+		// il braccio destro E' l'arma: la mano e l'avambraccio lasciano il posto ai pezzi che si ricompongono
+		TArray<USceneComponent*> Old; MeleeHand[3]->GetChildrenComponents(true, Old);
+		for (USceneComponent* C : Old) { const UStaticMeshComponent* M = ::Cast<UStaticMeshComponent>(C); if (M && M->GetStaticMesh() && !M->GetStaticMesh()->GetName().Contains(TEXT("Omero"))) { C->SetHiddenInGame(true); } }
 	}
-	DrumTurn = -120.f * FMath::Clamp(Current, 0, 2);
+	Morph.Build(Faction, Kd, [&](int32 W, int32 Side, const TCHAR* Mesh, FTransform& Base) -> UStaticMeshComponent*
+	{
+		USceneComponent* On = bBug ? Extra[Side].Get() : MeleeHand[3].Get();
+		if (!On) { return nullptr; }
+		// le mani: il dorso dei modelli guarda in basso (come i pezzi della mano, che si montano girati)
+		Base = bBug ? FTransform(FQuat::Identity, FEyeMorphArms::Reach(Kd, W) * FVector(1.f, Side ? 1.f : -1.f, 1.f), FVector(1.f, Side ? -1.f : 1.f, 1.f))
+			: FTransform(FQuat(FVector::ForwardVector, PI), Faction == EyeFaction::Faithful ? FEyeMorphArms::Float(Kd, W, Mesh) : FVector::ZeroVector, FVector(Faction == EyeFaction::Faithful ? 0.74f : 0.86f));
+		UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this);
+		M->SetStaticMesh(EyeAssets::CloseBody(Mesh)); M->SetCollisionEnabled(ECollisionEnabled::NoCollision); M->SetCastShadow(false);
+		M->SetupAttachment(On); M->SetRelativeTransform(Base); M->RegisterComponent(); M->SetVisibility(On->IsVisible(), false);
+		FactionExtras.Add(M);
+		return M;
+	});
+	if (bBug)
+	{
+		// la falce di prima e la zampa che sputava lasciano il posto alle zampe nuove
+		for (int32 i = 0; i < 2; ++i)
+		{
+			if (!Extra[i]) { continue; }
+			for (USceneComponent* C : Extra[i]->GetAttachChildren()) { if (C && C->ComponentHasTag(TEXT("EyeZampa"))) { C->SetHiddenInGame(true); } }
+			if (SpitArm[i]) { SpitArm[i]->SetHiddenInGame(true); }
+			if (SpitDrop[i]) { SpitDrop[i]->SetHiddenInGame(true); }
+		}
+	}
 }
 
 void AEyeSurvivor::UpdateFpDrum(float Dt)
 {
-	USceneComponent* D = FpDrum.Get();
-	if (!D) { return; }
-	const int32 Pick = FMath::Clamp(Current, 0, 2);
-	const float Turn = FMath::FindDeltaAngleDegrees(DrumTurn, -120.f * Pick);
-	const bool bSpin = FMath::Abs(Turn) > 2.f;
-	DrumTurn = FRotator::NormalizeAxis(DrumTurn + FMath::Clamp(Turn, -430.f * Dt, 430.f * Dt));
-	// l'arma scelta sta SOPRA, le due ripiegate sotto il braccio: sopra passerebbero davanti all'occhio.
-	// il braccio va lungo +X della mano: nel modello le armi scendono lungo -Z, quindi il tamburo si corica
-	const FQuat Lie = FQuat(FVector::RightVector, -HALF_PI), Spin(FVector::UpVector, FMath::DegreesToRadians(DrumTurn));
-	D->SetRelativeLocationAndRotation(FVector(-15.f - 5.f * RiteKick[1], 0.f, 0.f), Lie * Spin);
-	const float R = GetKind() == 3 ? 3.9f : 5.2f;
-	for (int32 i = 0; i < 3; ++i)
-	{
-		USceneComponent* A = FpArm[i].Get();
-		if (!A) { continue; }
-		DrumOut[i] = FMath::FInterpConstantTo(DrumOut[i], i == Pick && !bSpin ? 1.f : 0.f, Dt, 5.f);
-		const float K = FMath::SmoothStep(0.f, 1.f, DrumOut[i]), G = FMath::DegreesToRadians(120.f * i);
-		A->SetRelativeLocation(FVector(FMath::Cos(G), FMath::Sin(G), 0.f) * R * FMath::Lerp(1.6f, 1.1f, K) + FVector(0.f, 0.f, -3.f));
-		A->SetRelativeRotation(FRotator(0.f, 120.f * i, 0.f).Quaternion() * FRotator(118.f * (1.f - K), 0.f, 0.f).Quaternion());
-		A->SetRelativeScale3D(FVector(FMath::Lerp(0.5f, 1.f, K)));
-	}
+	if (!Morph.IsOn()) { return; }
+	const FEyeGun& G = Guns[Current];
+	FEyeMorphIn Mi;
+	Mi.Pick = Current; Mi.Kick[0] = RiteKick[0]; Mi.Kick[1] = RiteKick[1]; Mi.Aim = AimAlpha; Mi.Charge = NeedleT;
+	Mi.Reload = ReloadTimer > 0.f ? 1.f - ReloadTimer / FMath::Max(0.1f, G.ReloadTime) : -1.f;
+	Mi.Ammo = G.Mag > 0 ? G.Ammo : 1;
+	Morph.Tick(Dt, Mi);
 }
 
 /** Il braccio dell'arma punta dove guardi; l'altro resta basso e pronto. */
@@ -128,10 +115,11 @@ void AEyeSurvivor::ArmPose(int32 s, FVector& At, FRotator& Rot) const
 	}
 	else
 	{
-		At = FVector(37.f + 1.2f * Walk - 7.f * K, 17.f + 0.3f * FMath::Sin(T * 0.8f), -18.f + 0.4f * FMath::Sin(T * 1.3f) - FMath::Abs(Walk) * 0.8f + 1.5f * K);
+		At = FVector(42.f + 1.2f * Walk - 7.f * K, 15.5f + 0.3f * FMath::Sin(T * 0.8f), -12.5f + 0.4f * FMath::Sin(T * 1.3f) - FMath::Abs(Walk) * 0.8f + 1.5f * K);
 		Rot = FRotator(3.f + 9.f * K, -5.f, 0.f);
-		At = FMath::Lerp(At, FVector(38.f - 6.f * K, 7.5f, -14.5f), AimAlpha);
+		At = FMath::Lerp(At, FVector(43.f - 6.f * K, 7.5f, -12.f), AimAlpha);
 		Rot = FMath::Lerp(Rot, FRotator(2.f + 5.f * K, -2.f, 0.f), AimAlpha);
+		if (NeedleT > 0.f) { At += FVector(-11.f, 3.f, 5.f) * NeedleT + FMath::VRand() * 0.22f * NeedleT; Rot.Pitch += 20.f * NeedleT; }   // il maglio si carica
 		if (Current == 0 && GetKind() == 1 && KitKind() > 0 && K > 0.05f)
 		{
 			// il maglio non spara: si carica dietro e arriva davanti
@@ -156,18 +144,6 @@ void AEyeSurvivor::CastArm(const FEyeGun& G, const FVector& Muzzle, const FVecto
 	FVector End = Eye + Dir * 30000.f, N = -Dir;
 	AActor* Who = nullptr;
 
-	if (A.Act == Lob)
-	{
-		// L'OBICE: una granata ad arco (vola in UpdateBlobs)
-		FAcidBlob B;
-		B.Pos = Muzzle;
-		B.Vel = Dir * A.Throw + FVector(0.f, 0.f, 210.f) + Vel * 0.3f;
-		B.Damage = G.Damage; B.Boom = A.Explode; B.Life = 7.f;
-		if (Blobs.Num() > 60) { Blobs.RemoveAt(0); }
-		Blobs.Add(B);
-		NetEnds.Add(B.Vel);
-		return;
-	}
 	if (A.Act == Push)
 	{
 		// IL CONTRACCOLPO: un'onda davanti. Chi e' vicino vola via, e tu rinculi: in aria e' un salto
@@ -224,29 +200,43 @@ void AEyeSurvivor::CastArm(const FEyeGun& G, const FVector& Muzzle, const FVecto
 		}
 	}
 
-	const float Range = A.Act == Hammer ? 340.f : (A.Act == Pour ? 1200.f : (A.Act == Mend ? 3200.f : 30000.f));
-	const int32 What = StrikeRay(Eye, Dir, Range, G, A.Act != Pour && A.Act != Mend, None, End, N, bKill, Who);
+	const float Range = A.Act == Hammer ? 340.f : (A.Act == Mend ? 3200.f : 30000.f);
+	FEyeGun Now = G;
+	const float Hold = A.Act == Hammer ? FMath::Clamp((NeedleT - 0.2f) / 0.8f, 0.f, 1.f) : 0.f;
+	if (A.Act == Hammer) { Now.Damage *= FMath::Lerp(1.f, 1.75f, Hold); }                    // tenuto premuto: 420
+	if (A.Act == Mend && GunHeat > 0.97f) { Now.Damage *= 1.67f; }                            // dopo un secondo: 40
+	int32 What = StrikeRay(Eye, Dir, Range, Now, A.Act != Mend, None, End, N, bKill, Who);
 	if (What >= 2) { bHit = true; }
+	if (A.Act == Tag && What == 1)
+	{
+		// L'IMPULSO passa i muri sottili
+		const float Thick = Bore(W, End, Dir, A.Pierce, A.Hole);
+		if (Thick > 0.f)
+		{
+			EyeShotFx::Impact(FX, EyeShotFx::Rail, End, -Dir, ArmColor(Tag), 0, 1);
+			const FVector From = End + Dir * Thick;
+			What = StrikeRay(From, Dir, Range, Now, false, None, End, N, bKill, Who);
+			bHit |= What >= 2;
+		}
+	}
+	if (A.Act == Rivet) { FEyeClassKit::PinRivet(this, What == 2 ? Who : nullptr, End, Dir, true); }
 	AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Who);
 	if (A.Act == Hammer)
 	{
 		// IL MAGLIO: sfonda i blocchi, travolge chi sta intorno, e coi rottami ti rattoppi
 		if (What > 0)
 		{
-			if (W && What != 2) { W->Carve(End + Dir * 55.f, 135.f, false, 6); if (What == 1) { for (int32 k = 0; k < 5; ++k) { FEyeClassWork::Broke(this); } } }
+			if (W && What != 2) { W->Carve(End + Dir * 55.f, 135.f + 75.f * Hold, false, 6); if (What == 1) { for (int32 k = 0; k < 5; ++k) { FEyeClassWork::Broke(this); } } }
 			AEyeHorde::SpareSide = Faction;
-			AEyeHorde::Blast(this, End, 190.f, G.Damage * 0.6f, this);
+			AEyeHorde::Blast(this, End, 190.f, Now.Damage * 0.6f, this);
 			AEyeHorde::SpareSide = -1;
+			// l'onda d'urto: chi sta intorno vola via
+			FEyeClassWork::Harm(this, End - Dir * 20.f, FMath::Lerp(170.f, 330.f, Hold), Now.Damage * 0.35f, EyeImpact::Heavy, 1.5f + Hold);
 			AddPowerEnergy(3.f);
-			Trauma = FMath::Max(Trauma, 0.3f);
+			Trauma = FMath::Max(Trauma, 0.3f + 0.25f * Hold);
 			if (FX) { FX->Smoke(End, 4, 34.f, FLinearColor(0.3f, 0.27f, 0.24f), 0.9f, 120.f); }
 			if (Sfx) { Sfx->Play(TEXT("metal_break"), End, 1.f, FMath::FRandRange(0.6f, 0.75f), 6000.f); }
 		}
-	}
-	else if (A.Act == Pour)
-	{
-		if (E) { MarkEnemy(E, PM_Burning, 3.f); }
-		if (What == 1 && AimAlpha > 0.5f && W && (++PourCount % 2) == 0) { PourWall(End + N * 50.f); }   // mirando, il metallo si rapprende
 	}
 	else if (A.Act == Tag && E) { TagFoe(E, 8.f); }   // L'IMPULSO: chi e' segnato prende piu' danni da tutto quello che fai, anche dai mezzi
 	else if (A.Act == Mend && E) { MarkEnemy(E, PM_Burning, 2.f); }
@@ -298,8 +288,23 @@ void AEyeSurvivor::ArmLook(const EyeFactionShot::FAttack& A, const FVector& Muzz
 	AEyeTerraFX* FX = AEyeTerraFX::Get(this);
 	if (!FX) { return; }
 	const FVector Dir = (End - Muzzle).GetSafeNormal();
-	const FLinearColor C = EyeFactionShot::ArmColor(A.Act);
-	if (A.Act == EyeFactionShot::Hammer) { EyeShotFx::Impact(FX, EyeShotFx::Bullet, End, -Dir, C, 0, 1); return; }
+	const FLinearColor C = A.Act == EyeFactionShot::Mend ? FMath::Lerp(FLinearColor(1.f, 0.1f, 0.04f), FLinearColor(1.f, 0.9f, 0.78f), GunHeat) : EyeFactionShot::ArmColor(A.Act);
+	if (A.Act == EyeFactionShot::Hammer)
+	{
+		EyeShotFx::Impact(FX, EyeShotFx::Bullet, End, -Dir, C, 0, 1);
+		FX->Sparks(End, -Dir, 22, C, 900.f);
+		FEyeClassKit::Ripple(FX, End - Dir * 12.f, Dir, 30.f, 1300.f, FLinearColor(1.f, 0.72f, 0.42f), 0.28f);
+		return;
+	}
+	if (A.Act == EyeFactionShot::Gatling)
+	{
+		// traccianti lunghi, bossoli, e le canne che arrossano
+		const FVector R = FVector::CrossProduct(FVector::UpVector, Dir).GetSafeNormal();
+		FX->Tracer(Muzzle, End, FMath::Lerp(C, FLinearColor(1.f, 0.35f, 0.12f), GunHeat), 26000.f, 3.2f);
+		FX->Casing(Muzzle - Dir * 34.f, R * FMath::FRandRange(190.f, 300.f) + FVector(0.f, 0.f, 210.f), false);
+		if (FMath::FRand() < GunHeat * 0.6f) { FX->Smoke(Muzzle, 1, 7.f, FLinearColor(0.42f, 0.38f, 0.35f), 0.5f, 90.f); }
+		if (GunHeat > 0.4f) { FX->Flash(Muzzle - Dir * 12.f, FLinearColor(1.f, 0.16f, 0.03f), 5.f * GunHeat, 120.f, 0.07f); }
+	}
 	if (A.Act == EyeFactionShot::Push)
 	{
 		// anelli d'aria che si allargano

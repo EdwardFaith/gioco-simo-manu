@@ -1193,6 +1193,7 @@ float AEyeSurvivor::PoseMeleeRig(float Dt)
 			const float Glow = bRite && Rg.bRite ? (0.35f + 0.65f * Rg.Ammo / FMath::Max(1, Rg.Mag)) * (1.f + 0.9f * RiteKick[s] + 0.07f * FMath::Sin(GetWorld()->GetTimeSeconds() * 7.f + s * 2.f)) : 0.f;
 			RiteOrb[s]->SetRelativeScale3D(FVector(FMath::Max(0.0001f, 0.034f * Glow)));
 		}
+		if (s && Morph.IsOn() && IsRobot()) { bGrab = true; }   // (Claude di Simo) il robot colpisce col braccio che ha: l'arma
 		At.Z -= (1.f - EyeMotion::Ease(MeleeUp)) * 34.f;
 		// la forza trema nelle braccia mentre si tira
 		if (bGrab && bExec) { const float Q = GetWorld()->GetTimeSeconds() * 34.f; At += FVector(FMath::Sin(Q + s), FMath::Cos(Q * 1.13f + s * 2.f), FMath::Sin(Q * 0.9f + 1.f)) * 0.28f; }
@@ -1257,13 +1258,14 @@ float AEyeSurvivor::PoseMeleeRig(float Dt)
 			const FRotator Aimed(5.f + 2.f * FMath::Sin(W * 1.3f + i) + 9.f * Spit - 16.f * Load, -Side * (15.f - 5.f * AimAlpha), Side * (18.f + 30.f * Load));
 			if (GetKind() > 0) { Tip += FVector(0.f, Side * -15.f, 11.f); Tr += FRotator(-4.f, Side * -18.f, 0.f); }   // (Claude di Manu) le falci di chi taglia stanno alte come quelle di una mantide
 			Tip = FMath::Lerp(Tip, Ready, Up); Tr = FMath::Lerp(Tr, Aimed, Up);
+			if (NeedleT > 0.f) { Tip += FVector(-9.f * NeedleT, -Side * 8.f * NeedleT, 2.f * NeedleT) + FMath::VRand() * 0.25f * NeedleT; }   // (Claude di Simo) l'ago si carica: le due punte si stringono e tremano
 			EyeCast::Hand(CastNow, bRight ? 1 : 0, Tip, Tr);
 			if (UStaticMeshComponent* Dr = SpitDrop[i])
 			{
 				// la goccia sulla punta: cresce, luccica, salta via col colpo
 				const FEyeGun& Sg = Guns[Current];
 				const float Full = Sg.bRite ? 0.35f + 0.65f * Sg.Ammo / FMath::Max(1, Sg.Mag) : 0.f;
-				Dr->SetRelativeScale3D(FVector(1.f, 0.8f, 1.15f + 0.2f * FMath::Sin(W * 5.f + i * 2.f)) * FMath::Max(0.0001f, 0.036f * Full * (1.f - 0.85f * Spit)));
+				Dr->SetRelativeScale3D(FVector(1.f, 0.8f, 1.15f + 0.2f * FMath::Sin(W * 5.f + i * 2.f)) * FMath::Max(0.0001f, 0.036f * Full * (1.f - 0.85f * Spit) * (1.f + 1.8f * NeedleT)));
 			}
 			Extra[i]->SetRelativeLocationAndRotation(Tip, Tr);
 			continue;

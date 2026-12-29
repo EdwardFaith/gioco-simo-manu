@@ -20,6 +20,7 @@
 
 #include "CoreMinimal.h"
 #include "Terra/EyeMotion.h"
+#include "Terra/EyeMorphArms.h"
 #include "GameFramework/Pawn.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Terra/EyeTerraItems.h"
@@ -210,6 +211,8 @@ public:
 	int32 GetGunIndex() const { return Current; }
 	int32 GetGrenades() const { return Grenades; }
 	bool IsReloading() const { return ReloadTimer > 0.f; }
+	float GetNeedle() const { return NeedleT; }
+	float GetWebWait() const { return WebWait / FMath::Max(0.1f, WebMax); }
 	float ReloadProgress() const
 	{
 		const float Remaining = GetGun().bShellByShell ? ShellTimer : ReloadTimer;
@@ -614,7 +617,7 @@ private:
 	void UpdateExecution(float Dt);
 	void Fire();
 	/** (Claude di Simo) GLI ATTACCHI DI FAZIONE (Terra/EyeFactionShot): Fnord e Fedeli non hanno armi, i posti 1-8 sono sputi e magie. */
-	bool NoGuns() const { return Faction == 1 || Faction == 2 || (IsRobot() && !bRemote && !bRobotGuns); }
+	bool NoGuns() const { return Faction == 1 || Faction == 2 || (IsRobot() && !bRobotGuns); }
 	/** (Claude di Simo) I ROBOT DEI SEGUACI (Terra/EyeRobotArms.cpp): un Seguace con una classe; le armi stanno nel braccio destro. */
 	bool IsRobot() const { return Faction == 0 && GetKind() > 0; }
 	/** (Claude di Manu) i robot impugnano armi vere, una per ogni attacco della classe (Terra/EyeRobotGuns.cpp). */
@@ -623,6 +626,7 @@ private:
 	float HammerT = 1.f;          // da quanto il maglio e' partito
 	void HammerPose(FVector& Off, FRotator& Rot);
 	int32 BodyGun() const;        // che arma fa vedere il corpo intero (FEyeAvatarIn::Gun)
+	FEyeMorphArms Morph;   // (Claude di Simo) le armi che si trasformano
 	void BuildFpDrum();
 	void UpdateFpDrum(float Dt);
 	void ArmPose(int32 s, FVector& At, FRotator& Rot) const;
@@ -836,7 +840,7 @@ private:
 	bool bDualGuns = false;
 	bool bThirdPerson = false;   // (Manu) V: la vista da dietro, si vede il corpo intero (lo stesso che vede l'amico)
 	FVector ThirdCam = FVector::ZeroVector;
-	bool bThirdShown = false;
+	bool bThirdShown = false, bScopeHid = false;
 	int32 DualFor = -1;
 	int32 DualShot = 0;
 	UPROPERTY() TObjectPtr<USceneComponent> DualRoot;
@@ -894,6 +898,13 @@ private:
 	float SwitchTimer = 0.f;
 	float Kick = 0.f, KickVel = 0.f;
 	float CurrentSpread = 1.f;
+	// (Claude di Simo) mani piu' sciolte: il clic e il cambio d'arma dati un attimo prima non si perdono, l'arma messa via si ricarica da sola
+	float FireBuf = 0.f, GunAway[NumGuns] = {};
+	int32 NextGun = -1;
+	float GunHeat = 0.f;                       // la Rotante e il Fascio: 0 freddi, 1 roventi
+	float NeedleT = 0.f;                       // quanto e' carico l'ago della Regina
+	float WebWait = 0.f, WebMax = 1.f, WebbedT = 0.f;   // la ragnatela: attesa; preso in quella di un altro
+	float ClimbT = 0.f; FVector ClimbDir = FVector::ForwardVector;   // gli Fnord sul muro
 	float AimAlpha = 0.f;
 	float RecoilPitch = 0.f;
 	// (Claude di Simo) IL CARATTERE DELLE ARMI (Terra/EyeGunFeel): di lato, e quanti colpi di fila

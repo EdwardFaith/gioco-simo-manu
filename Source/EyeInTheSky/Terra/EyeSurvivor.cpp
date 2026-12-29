@@ -1,5 +1,6 @@
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeClassWork.h"
+#include "Terra/EyeClassKit.h"
 #include "Terra/EyeFieldProps.h"
 #include "Terra/EyeFactionTrip.h"
 #include "Terra/EyePad.h"
@@ -444,7 +445,7 @@ void AEyeSurvivor::TickRemote(float Dt)
 	A.Vertical=Vel.Z;
 	A.WallYaw=FRotator::NormalizeAxis(FMath::RoundToFloat(Pose.Yaw/90.f)*90.f-Pose.Yaw);
 	A.TravelYaw=FRotator::NormalizeAxis(Vel.Rotation().Yaw-Pose.Yaw);
-	A.Gun = BodyGun(); A.bNoGun = NoGuns();
+	A.Gun = BodyGun(); A.bNoGun = NoGuns(); A.ArmPick = (uint8)FMath::Clamp<int32>(Pose.Gun, 0, 2); A.bMorph = GetKind() > 0;
 	A.Flags = Pose.Flags;
 	A.Lost = Pose.Lost; A.Bare = Pose.Bare; A.Health = FMath::Clamp(Pose.Health / 100.f, 0.f, 1.f);
 	A.bDriving = (Pose.Vehicle != nullptr && (!RideV || RideV->HasGunnerSeat())) || (Pose.Extra & EyePoseExtra::Helm);
@@ -541,6 +542,7 @@ void AEyeSurvivor::Multicast_Shot_Implementation(const FEyeNetShot& Shot)
 	if (Shot.Gun == FEyeTrip::Net || Shot.Gun == FEyeTrip::Net + 1) { FEyeTrip::Heard(this, Shot); return; }
 	if (Shot.Gun >= FEyeClassWork::Net && Shot.Gun <= FEyeClassWork::NetLast) { FEyeClassWork::Heard(this, Shot); return; }   // (Claude di Simo) l'abilita' di una classe
 	if (Shot.Gun >= EyeFactionShot::NetHoly && Shot.Gun <= EyeFactionShot::NetArm) { RiteHeard(Shot); return; }
+	if (Shot.Gun == EyeFactionShot::NetWeb) { if (Shot.Ends.Num()) { FEyeClassKit::WebHeard(this, Shot.Muzzle, Shot.Ends[0]); } return; }   // (Claude di Simo) la ragnatela
 	if (Shot.Gun == 207) { RigHeard(Shot); return; }   // (Claude di Manu) la mossa precisa: la fa lo stesso corpo
 	if (Shot.Gun >= 202 && Shot.Gun <= 206)   // (Claude di Manu) pugni e calci
 	{
@@ -1748,7 +1750,7 @@ void AEyeSurvivor::ReadInput(float Dt)
 	const bool bHandsFree = !bRiding && !GetDriving() && !GetPassengerOf() && !AEyeTerraSpace::OwnsHelmKeys(this);
 	In.bAbility = bWar ? Press(EKeys::Q) && bHandsFree : Press(EKeys::P) && !bRiding;
 	In.bThirdKey = Press(EKeys::V) && !bRiding;   // (Manu) V: terza / prima persona a piedi
-	In.bFactionKey = (Press(EKeys::J) || (Faction == 2 && Press(EKeys::K) && FEyeTrip::Allowed(this))) && !bRiding;   // alla plancia V cambia la vista della nave
+	In.bFactionKey = (Press(EKeys::J) || (Faction == 2 && bHandsFree && Press(EKeys::X) && !Down(EKeys::LeftAlt) && !Down(EKeys::RightAlt)) || (Faction == 2 && Press(EKeys::K) && FEyeTrip::Allowed(this))) && !bRiding;   // alla plancia V cambia la vista della nave
 	In.bUse = Press(EKeys::F);
 	In.bGrenade = Press(EKeys::G);
 	// i 4 POTERI EQUIPAGGIATI sul tastierino numerico 1-4 (si scelgono nel menu, scheda POTERI)
@@ -2046,7 +2048,8 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 	bSprinting = !bLocked && In.bSprint && In.Move.X > 0.1f && !bCrouched && AimAlpha < 0.5f && !bInWater;
 	float Speed = (bCrouched ? 330.f : (bSprinting ? 960.f : 600.f)) * EyeOutfits::Get(Outfit).Speed;
 	if (bInWater) { Speed *= 0.55f; }
-	if (AimAlpha > 0.5f) { Speed *= 0.7f; }
+	if (AimAlpha > 0.5f) { Speed *= KitKind() > 0 ? 0.85f : 0.7f; }
+	if (WebbedT > 0.f) { Speed *= 0.3f; }   // nella ragnatela di uno Fnord
 	Speed *= 1.1f;   // il passo che aveva l'assalto leggero, ora di tutti
 	Speed *= AEyeFieldProps::Drag(this);   // i fili di seta, la campana
 
@@ -2166,27 +2169,43 @@ void AEyeSurvivor::UpdateMovement(float Dt)
 			FactionMove = 2;
 			if (AEyeTerraFX* FFX = AEyeTerraFX::Get(this); FFX && FMath::FRand() < 0.25f) { FFX->Sparks(Feet + FVector(0, 0, 10.f), FVector(0, 0, -1), 2, FLinearColor(1.f, 0.8f, 0.35f), 160.f); }
 		}
-		else if (Faction == 2 && In.Move.X > 0.2f && !bCrouched)
+		else if (Faction == 2 && In.bJump && !bCrouched)
 		{
-			// FNORD: contro un muro si sale come un ragno
-			const FVector Wall = Feet + Fwd * (Radius + 14.f) + FVector(0.f, 0.f, 30.f);   // sopra il pavimento: solo un muro vero
-			if (W->BoxBlocked(Wall, FVector(Radius * 0.6f, Radius * 0.6f, Height * 0.5f)))
+			// FNORD (Claude di Simo): tenendo SPAZIO contro un muro ci si arrampica come un ragno. S scende, A e D di lato, lasciando ci si stacca
+			const FVector Half(Radius * 0.6f, Radius * 0.6f, Height * 0.5f);
+			auto Wall = [&](const FVector& D) { return W->BoxBlocked(Feet + D * (Radius + 14.f) + FVector(0.f, 0.f, 30.f), Half); };   // sopra il pavimento: solo un muro vero
+			const FVector Ways[3] = { Fwd, ClimbDir, Wish.GetSafeNormal2D() };
+			int32 Way = -1;
+			for (int32 k = 0; k < 3 && Way < 0; ++k) { if ((k != 1 || ClimbT > 0.f) && !Ways[k].IsNearlyZero() && Wall(Ways[k])) { Way = k; } }
+			if (Way >= 0)
 			{
-				Vel.Z = FMath::Max(Vel.Z, In.bSprint ? 520.f : 340.f);
+				ClimbDir = Ways[Way]; ClimbT = 0.25f;
+				if (In.Move.X < -0.2f) { Vel.Z = -300.f; }
+				else { Vel.Z = FMath::Max(Vel.Z, In.bSprint ? 560.f : 400.f); }
+				if (const float Out = float(FVector::DotProduct(Vel, ClimbDir)); Out < 0.f) { Vel -= ClimbDir * Out; }   // non ci si stacca camminando
 				FactionMove = 3;
 				// Raycast from the chest. The wall tangent, not camera pitch, drives the rig.
 				FIntVector WallCell; FVector HitPoint, Surface; float Gap=0.f;
 				const FVector Probe=Feet+FVector(0,0,65);
-				SurfaceYaw=FRotator::NormalizeAxis(FMath::RoundToFloat(Yaw/90.f)*90.f-Yaw);
+				SurfaceYaw=FRotator::NormalizeAxis(FMath::RoundToFloat(ClimbDir.Rotation().Yaw/90.f)*90.f-Yaw);
 				SurfaceReach=Radius;
-				if (W->Raycast(Probe,Fwd,Radius+65.f,WallCell,HitPoint,Surface,Gap) && FMath::Abs(Surface.Z)<.4f && !Surface.IsNearlyZero())
+				if (W->Raycast(Probe,ClimbDir,Radius+65.f,WallCell,HitPoint,Surface,Gap) && FMath::Abs(Surface.Z)<.4f && !Surface.IsNearlyZero())
 				{
+					ClimbDir=(-Surface).GetSafeNormal2D();
 					SurfaceYaw=FRotator::NormalizeAxis((-Surface).Rotation().Yaw-Yaw);
 					SurfaceReach=FMath::Clamp(float(FVector::DotProduct(Probe-HitPoint,Surface)),18.f,65.f);
 				}
 			}
+			else if (ClimbT > 0.f)
+			{
+				// in cima: si scavalca il bordo
+				ClimbT = 0.f;
+				if (In.Move.X > -0.2f) { Vel.X = ClimbDir.X * 420.f; Vel.Y = ClimbDir.Y * 420.f; Vel.Z = FMath::Max(Vel.Z, 380.f); }
+			}
 		}
 	}
+	ClimbT = FMath::Max(0.f, ClimbT - Dt);
+	WebbedT = FMath::Max(0.f, WebbedT - Dt);
 	if (bGround) { FloatFuel = FMath::Min(1.f, FloatFuel + Dt / 2.5f); }
 	UpdateFactionJump(Dt, bGround, bLocked, bShipFrame);   // il rampino dei Fnord, lo schianto dei Seguaci (Terra/EyeFactionMoves.cpp)
 	Vel.Z = FMath::Max(Vel.Z, bInWater ? -500.f : -5000.f);
@@ -2611,13 +2630,21 @@ void AEyeSurvivor::UpdateCamera(float Dt)
 		if (ViewRoot) { ViewRoot->SetRelativeScale3D(FVector(1.f)); }
 	}
 
+	// (Claude di Simo) IL CANNOCCHIALE dell'Impulso: dentro la lente il braccio non si disegna
+	if (ViewRoot && !bThirdShown)
+	{
+		const bool bIn = Guns[Current].bRite && Guns[Current].bScope && AimAlpha > 0.85f && !bDead;
+		if (bIn) { ViewRoot->SetRelativeScale3D(FVector(0.001f)); } else if (bScopeHid) { ViewRoot->SetRelativeScale3D(FVector(1.f)); }
+		bScopeHid = bIn;
+	}
+	else { bScopeHid = false; }
 	if (bPhotoMode && ViewRoot) { ViewRoot->SetRelativeScale3D(FVector(0.001f)); }   // (Claude di Simo) modalita' foto: mai l'arma sospesa
 
 	const float BaseFov = SEyeMenu::GetFov();   // (Claude di Simo) il campo visivo delle OPZIONI (prima 95)
 	float TargetFov = BaseFov;
 	if (bSprinting) { TargetFov = BaseFov + 8.f; }
 	if (bSliding) { TargetFov = BaseFov + 13.f; }
-	TargetFov = FMath::Lerp(TargetFov, Guns[Current].bScope ? 22.f : (Guns[Current].bRite && EyeFactionShot::Get(Faction, Current, KitKind()) && EyeFactionShot::Get(Faction, Current, KitKind())->Zoom > 0.f ? EyeFactionShot::Get(Faction, Current, KitKind())->Zoom : 72.f), AimAlpha);
+	TargetFov = FMath::Lerp(TargetFov, Guns[Current].bScope && !Guns[Current].bRite ? 22.f : (Guns[Current].bRite && EyeFactionShot::Get(Faction, Current, KitKind()) && EyeFactionShot::Get(Faction, Current, KitKind())->Zoom > 0.f ? EyeFactionShot::Get(Faction, Current, KitKind())->Zoom : 72.f), AimAlpha);
 	TargetFov *= FEyeClassWork::Zoom(this);   // la carica dell'abilita'
 	// GAME FEEL: sulla nave la vista si allarga con la velocita' e nel salto oltre la luce;
 	// IPERVELOCITA': ancora di piu' (pilota e chi e' a bordo)
@@ -2751,7 +2778,8 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 	FVector F = GetActorLocation();
 	FQuat Q = GetActorQuat();
 	FEyeAvatarIn A;
-	A.Gun = BodyGun(); A.bNoGun = NoGuns();
+	A.Gun = BodyGun(); A.bNoGun = NoGuns(); A.ArmPick = (uint8)FMath::Clamp(Current, 0, 2); A.bMorph = KitKind() > 0;
+	A.Ammo = Guns[Current].Mag > 0 ? Guns[Current].Ammo : 1;
 	if (bRideBody)
 	{
 		// seduto al volante (o al posto del passeggero), come lo vedono gli altri
@@ -2849,7 +2877,8 @@ void AEyeSurvivor::UpdateSelfBody(float Dt)
 // ----------------------------------------------------------------------
 void AEyeSurvivor::SwitchTo(int32 Index)
 {
-	if (Index == Current || Index < 0 || Index >= NumGuns || SwitchTimer > 0.f)
+	if (SwitchTimer > 0.f && Index >= 0 && Index < NumGuns) { NextGun = Index == Current ? -1 : Index; return; }   // (Claude di Simo) appena finisce questo cambio
+	if (Index == Current || Index < 0 || Index >= NumGuns)
 	{
 		return;
 	}
@@ -2861,7 +2890,8 @@ void AEyeSurvivor::SwitchTo(int32 Index)
 	// (la vecchia si nasconde in RefreshViewModel)
 	Current = Index;
 	RefreshViewModel();
-	SwitchTimer = 0.35f;
+	SwitchTimer = KitKind() > 0 ? 0.16f : 0.35f;
+	NeedleT = FireBuf = 0.f;
 	ReloadTimer = 0.f;
 	PumpTimer = 0.f;
 	if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("weapon_switch"), 0.5f); }
@@ -3045,7 +3075,7 @@ void AEyeSurvivor::Fire()
 	if (bThirdShown) { Avatar.Shot(Current); }
 	ReloadTimer = 0.f;
 	FireCooldown = (bDualGuns ? 0.5f : 1.f) / G.Rate;
-	if (IsRobot() && G.bRite && G.Rate > 15.f) { FireCooldown /= FMath::Lerp(0.3f, 1.f, FMath::Clamp(GunStreak / 12.f, 0.f, 1.f)); }   // LA ROTANTE deve prendere giri
+	if (IsRobot() && G.bRite && G.Rate > 15.f) { FireCooldown /= FMath::Lerp(0.3f, 1.f, FMath::Clamp(GunStreak / 7.f, 0.f, 1.f)); }   // LA ROTANTE deve prendere giri
 	FEyeTrip::Fired(this);
 	FEyeClassWork::Fired(this);   // (Claude di Simo) il Cantore: a tempo?
 	++DualShot;
@@ -3067,7 +3097,7 @@ void AEyeSurvivor::Fire()
 	if (Rite && IsRobot() && Rite->Act == EyeFactionShot::Hammer) { HammerT = 0.f; }
 	if (Rite) { RiteHand = IsRobot() || !RiteHand; Muzzle = RiteMuzzle(); RiteKick[RiteHand ? 1 : 0] = 1.f; }
 	const uint8 ShotKind = Rite ? Rite->Kind : EyeShotFx::KindFor(G.Arsenal, Current);   // (Claude di Simo) che colpo spara
-	const float SpreadDeg = G.Spread * CurrentSpread * (bMoving ? 1.5f : 1.f) * (G.Pellets > 1 ? 1.f : FMath::Lerp(1.f, 0.25f, AimAlpha)) * (bDualGuns ? 2.2f : 1.f);
+	const float SpreadDeg = G.Spread * CurrentSpread * (bMoving ? 1.5f : 1.f) * (G.Pellets > 1 ? 1.f : FMath::Lerp(1.f, 0.25f, AimAlpha)) * (bDualGuns ? 2.2f : 1.f) * (Rite && Rite->Act == EyeFactionShot::Gatling ? FMath::Lerp(1.f, 0.35f, GunHeat) : 1.f);
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(EyeShot), false, this);
 	const uint8 BlowHit = Rite ? (KitKind() > 0 ? EyeFactionShot::ArmBlow(Rite->Act) : (uint8)(Faction == 1 ? EyeImpact::Holy : EyeImpact::Acid)) : EyeImpact::HitFor(G.Arsenal, Current);   // (Claude di Simo) cosa fa a chi lo prende (Terra/EyeImpact)
@@ -3271,6 +3301,7 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 	FEyeGun& G = Guns[Current];
 	FireCooldown -= Dt;
 	SwitchTimer = FMath::Max(0.f, SwitchTimer - Dt);
+	if (NextGun >= 0 && SwitchTimer <= 0.f) { const int32 Go = NextGun; NextGun = -1; SwitchTo(Go); }
 	HitMarker = FMath::Max(0.f, HitMarker - Dt);
 	CurrentSpread = FMath::FInterpTo(CurrentSpread, 1.f, Dt, 4.f);
 	bDualGuns = false;   // (Claude di Simo) le due armi dei Fedeli le ha tolte Simo
@@ -3365,6 +3396,7 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 				ReloadTimer = 0.f;
 			}
 		}
+		else if (KitKind() > 0 && In.bFirePressed && G.Ammo > 0) { ReloadTimer = 0.f; }   // (Claude di Simo) sparare interrompe la ricarica
 		else if (ReloadTimer <= 0.f)
 		{
 			const int32 Need = G.Mag - G.Ammo;
@@ -3375,10 +3407,41 @@ void AEyeSurvivor::UpdateWeapon(float Dt)
 		}
 	}
 
-	const bool bWantFire = (G.bAuto || G.bMelee) ? In.bFire : In.bFirePressed;
-	if (bWantFire && !bBuildMode && FireCooldown <= 0.f && PumpTimer <= 0.f && SwitchTimer <= 0.f && ReloadTimer <= 0.f && KickTime <= 0.f && MeleeTime <= 0.f && GrenadeAnim <= 0.f)
+	// (Claude di Simo) il clic dato un attimo prima che l'arma sia pronta parte appena puo'; tenendo premuto le armi delle classi continuano
+	FireBuf = In.bFirePressed ? 0.25f : FMath::Max(0.f, FireBuf - Dt);
+	const EyeFactionShot::FAttack* Arm = G.bRite && KitKind() > 0 ? EyeFactionShot::Get(Faction, Current, KitKind()) : nullptr;
+	const uint8 Act = Arm ? Arm->Act : 255;
+	const bool bKeep = Arm && Act != EyeFactionShot::Wire && Act != EyeFactionShot::HaloBlade && Act != EyeFactionShot::Chains;
+	const bool bReady = !bBuildMode && FireCooldown <= 0.f && PumpTimer <= 0.f && SwitchTimer <= 0.f && ReloadTimer <= 0.f && KickTime <= 0.f && MeleeTime <= 0.f && GrenadeAnim <= 0.f;
+	// (Claude di Simo) la Rotante scalda le canne e diventa precisa, il Fascio dopo un secondo diventa bianco
+	const bool bHeat = (Act == EyeFactionShot::Gatling || Act == EyeFactionShot::Mend) && In.bFire && G.Ammo > 0 && ReloadTimer <= 0.f;
+	GunHeat = FMath::Clamp(GunHeat + (bHeat ? Dt / (Act == EyeFactionShot::Mend ? 1.f : 2.2f) : -Dt / 0.8f), 0.f, 1.f);
+	if (Act == EyeFactionShot::Needle || Act == EyeFactionShot::Hammer)
 	{
-		Fire();
+		// L'AGO e IL MAGLIO: tieni premuto e si carica, lascia e parte
+		if (In.bFire && (bReady || NeedleT > 0.f) && G.Ammo > 0)
+		{
+			if (NeedleT <= 0.f) { if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(Act == EyeFactionShot::Hammer ? TEXT("weapon_switch") : TEXT("arm_spore"), 0.35f, 0.7f); } }
+			const float Was = NeedleT;
+			NeedleT = FMath::Min(1.f, NeedleT + Dt / 0.8f);
+			if (Was < 1.f && NeedleT >= 1.f) { if (UEyeSfx* S = UEyeSfx::Get(this)) { S->Play2D(TEXT("weapon_switch"), 0.5f, 1.6f); } EyePad::Buzz(0.4f, 0.08f); }
+		}
+		else if (NeedleT > 0.f || (FireBuf > 0.f && bReady)) { FireBuf = 0.f; if (ReloadTimer <= 0.f && !bBuildMode) { Fire(); } NeedleT = 0.f; }
+	}
+	else
+	{
+		NeedleT = 0.f;
+		const bool bWantFire = (G.bAuto || G.bMelee || bKeep) ? In.bFire || FireBuf > 0.f : FireBuf > 0.f;
+		if (bWantFire && bReady) { FireBuf = 0.f; Fire(); }
+	}
+	// le armi delle classi messe via si ricaricano da sole
+	if (KitKind() > 0)
+	{
+		for (int32 i = 0; i < 3; ++i)
+		{
+			GunAway[i] = i == Current ? 0.f : GunAway[i] + Dt;
+			if (GunAway[i] > Guns[i].ReloadTime * 1.6f && Guns[i].bRite) { Guns[i].Ammo = Guns[i].Mag; }
+		}
 	}
 	UpdateSwing(Dt);
 	if (!G.bMelee && G.Ammo == 0 && G.Reserve > 0 && ReloadTimer <= 0.f && FireCooldown <= -0.3f)

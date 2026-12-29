@@ -27,7 +27,7 @@ namespace
 void AEyeSurvivor::DressRobot()
 {
 	const int32 Kd = KitKind();
-	const bool bWant = !bRemote && bRites && Faction == EyeFaction::Eye && Kd >= 1 && Kd <= 3;
+	const bool bWant = !bRemote && bRites && Faction == EyeFaction::Eye && Kd >= 1 && Kd <= 3 && !FEyeMorphArms::Has(Faction, Kd);   // (Claude di Simo) col braccio che si trasforma non servono
 	if (!bWant && !bRobotGuns) { return; }
 	bRobotGuns = bWant;
 	// si riparte sempre dai modelli al loro posto

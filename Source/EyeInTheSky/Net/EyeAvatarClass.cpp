@@ -209,10 +209,10 @@ void FEyeAvatar::BuildAngel(TFunctionRef<UStaticMeshComponent*(USceneComponent*,
 		Shell(Model(A, s == 0 ? TEXT("S_Braccio") : TEXT("S_BraccioS")), Arm, s == 0 ? TEXT("S_BraccioRotto") : TEXT("S_BraccioRottoS"));
 		Skin(A, s == 0 ? TEXT("GuscioSpalla") : TEXT("GuscioSpallaS"), Arm, O, nullptr, R0);
 		const FVector Palm(PalmAt.X, Side * PalmAt.Y, PalmAt.Z);
-		if (Kind == 1) { Put(A, s == 0 ? TEXT("Lancia") : TEXT("Bilancia"), Palm, s == 0 ? FRotator(62.f, 0.f, 0.f) : R0); }
+		if (Kind == 1) { MorphOld.Add(Put(A, s == 0 ? TEXT("Lancia") : TEXT("Bilancia"), Palm, s == 0 ? FRotator(62.f, 0.f, 0.f) : R0)); }
 		if (Kind == 2)
 		{
-			Put(A, TEXT("Anello"), Palm, R0);
+			MorphOld.Add(Put(A, TEXT("Anello"), Palm, R0));   // (con le armi nuove i due anelli non servono piu')
 			GoldWing[s] = Joint(Core, FVector(-13.f, Side * 7.f, 38.f));
 			Skin(GoldWing[s], s == 0 ? TEXT("Ala") : TEXT("AlaS"), Leg, O, s == 0 ? TEXT("AlaOssa") : TEXT("AlaOssaS"), FRotator(0.f, Side * 16.f, 0.f));
 			GoldWing[2 + s] = Joint(Core, FVector(-15.f, Side * 7.f, 14.f));
@@ -268,7 +268,7 @@ void FEyeAvatar::BuildQueen(TFunctionRef<UStaticMeshComponent*(USceneComponent*,
 		Scythe[s] = Joint(Root, C + FVector(32.f, s == 0 ? -14.f : 14.f, 31.f) * K);
 		Skin(Scythe[s], TEXT("Braccio"), s == 0 ? EyeLimb::ArmL : EyeLimb::ArmR, O, TEXT("BraccioOssa"), R0);
 		ScytheLow[s] = Joint(Scythe[s], FVector(15.f, 0.f, 29.f) * K);
-		Put(ScytheLow[s], TEXT("Arma"), O, R0);
+		MorphOld.Add(Put(ScytheLow[s], TEXT("Arma"), O, R0));
 	}
 }
 
@@ -291,11 +291,54 @@ void FEyeAvatar::TurnDrum(float Dt, int32 Pick)
 	}
 }
 
+/** Le armi che si trasformano sul corpo intero: al posto dell'avambraccio dei robot, davanti alla mano dei Fedeli, zampe intere dei Fnord. */
+void FEyeAvatar::BuildMorph()
+{
+	if (!FEyeMorphArms::Has(Faction, Kind)) { return; }
+	if (Faction == EyeFaction::Eye && Elbow[1])
+	{
+		for (USceneComponent* C : Elbow[1]->GetAttachChildren()) { MorphOld.Add(::Cast<UStaticMeshComponent>(C)); }
+	}
+	for (int32 s = 0; s < 2; ++s)
+	{
+		if (Faction != EyeFaction::Fnord || !Scythe[s]) { continue; }
+		for (USceneComponent* C : Scythe[s]->GetAttachChildren()) { MorphOld.Add(::Cast<UStaticMeshComponent>(C)); }
+		MorphLimb[s] = Joint(Scythe[s], FVector::ZeroVector);
+	}
+	if (Faction == EyeFaction::Faithful && HaloArm[0]) { MorphLimb[0] = Joint(HaloArm[0], PalmAt); }   // l'arma sta nel palmo ma guarda sempre avanti, dritta
+	const bool bOk = Morph.Build(Faction, Kind, [&](int32 W, int32 Side, const TCHAR* Mesh, FTransform& Base) -> UStaticMeshComponent*
+	{
+		USceneComponent* On = nullptr;
+		if (Faction == EyeFaction::Eye) { On = Elbow[1]; Base = FTransform(FRotationMatrix::MakeFromXZ(FVector(0.f, 0.f, -1.f), FVector(-1.f, 0.f, 0.f)).ToQuat(), FVector(0.f, 0.f, -25.f)); }
+		else if (Faction == EyeFaction::Faithful) {
+			const bool bCuff = Kind == 2 && FString(Mesh).EndsWith(TEXT("_N"));   // il bracciale segue il polso, il resto la mira
+			On = bCuff ? HaloArm[0] : MorphLimb[0];
+			Base = FTransform(FQuat(FVector::ForwardVector, PI), (bCuff ? PalmAt : FVector(6.f, 0.f, 4.f)) + FEyeMorphArms::Float(Kind, W, Mesh) * 1.4f, FVector(bCuff ? 1.f : 1.3f));
+		}
+		else { On = MorphLimb[Side ? 0 : 1]; const float Sc = Kind == 2 ? 0.85f : 1.05f; Base = FTransform(FQuat::Identity, FVector(104.f * (Kind == 2 ? 1.35f : 1.f), 0.f, 14.f) * Sc, FVector(Sc, Side ? -Sc : Sc, Sc)); }
+		UStaticMeshComponent* C = On ? Model(On, Mesh, FVector::ZeroVector, FRotator::ZeroRotator, FVector(1.f)) : nullptr;
+		if (C) { C->SetRelativeTransform(Base); C->SetVisibility(On->IsVisible(), false); }
+		return C;
+	});
+	if (bOk) { for (UStaticMeshComponent* C : MorphOld) { if (C) { C->SetHiddenInGame(true); } } }
+}
+
 /** Dopo la posa comune: i pezzi che hanno solo le classi. */
 void FEyeAvatar::TickKind(float Dt, const FEyeAvatarIn& In)
 {
 	if (!Kind) { return; }
 	TurnDrum(Dt, In.ArmPick);
+	if (In.bMorph && !Morph.IsOn() && !bMorphTried) { bMorphTried = true; BuildMorph(); }
+	if (Morph.IsOn())
+	{
+		ArmPick = FMath::Clamp<int32>(In.ArmPick, 0, 2);
+		for (int32 s = 0; s < 2; ++s) { if (MorphLimb[s] && ScytheLow[s]) { MorphLimb[s]->SetRelativeRotation(FRotator(-14.f + 0.7f * ScytheLow[s]->GetRelativeRotation().Pitch, 0.f, 0.f)); } }
+		if (Faction == EyeFaction::Faithful && MorphLimb[0] && Root) { MorphLimb[0]->SetWorldRotation(Root->GetComponentQuat() * FRotator(SmoothPitch, 0.f, 0.f).Quaternion()); }
+		FEyeMorphIn M;
+		M.Pick = In.ArmPick; M.Kick[0] = M.Kick[1] = Kick; M.Ammo = In.Ammo; M.Aim = (In.Flags & EyePoseFlags::Aim) ? 1.f : 0.f;
+		if (In.Flags & EyePoseFlags::Reload) { MorphLoad += Dt; M.Reload = FMath::Clamp(MorphLoad / 1.4f, 0.f, 1.f); } else { MorphLoad = 0.f; }
+		Morph.Tick(Dt, M);
+	}
 	for (int32 s = 0; s < 2; ++s)
 	{
 		if (!Blade[s]) { continue; }

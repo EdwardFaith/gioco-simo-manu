@@ -314,6 +314,7 @@ void FEyeAvatar::Destroy()
 	SkinBody.Reset(); OldArms.Reset(); HoldBlend = -1.f; FoldK = 1.f;
 	Loose.Reset(); Living = FEyeAlive(); WasHealth = -1.f;
 	Kind = ArmPick = 0; CoreZ = 118.f; DrumYaw = 0.f; Drum = nullptr;
+	bMorphTried = false; Morph.Reset(); MorphOld.Reset(); MorphLimb[0] = MorphLimb[1] = nullptr;
 	for (int32 k = 0; k < 3; ++k) { ArmSlot[k] = Mask[k] = nullptr; ArmOut[k] = 0.f; if (k < 2) { Blade[k] = nullptr; } }
 	Holding = nullptr; bMesh = false; ShownTwo = -1; Dual = nullptr; DualOf = -1; bLeft = false;
 	for (int32 k = 0; k < 3; ++k) { Rings[k] = nullptr; }
@@ -592,6 +593,7 @@ FVector FEyeAvatar::GetMuzzle() const
 		if (bLeft && Dual) { return Dual->GetComponentTransform().TransformPosition(Muzzle[ShownGun]->GetRelativeLocation()); }
 		return Muzzle[ShownGun]->GetComponentLocation();
 	}
+	if (FVector Mz; Morph.Muzzle(ArmPick, 0, Mz)) { return Mz; }
 	return AimRoot ? AimRoot->GetComponentLocation() + AimRoot->GetForwardVector() * 40.f : (Owner ? Owner->GetActorLocation() : FVector::ZeroVector);
 }
 
@@ -1025,7 +1027,7 @@ void FEyeAvatar::Tick(float Dt, const FEyeAvatarIn& In)
 			// (Claude di Simo) i Fedeli: mani avanti pronte a benedire, e spingono quando lanciano
 			P = FMath::Lerp(34.f - Free * 0.5f, 78.f, FMath::Max(Kick, (In.Flags & EyePoseFlags::Aim) ? 0.7f : 0.f)); Y = s == 0 ? 10.f : -10.f;
 		}
-		if (Drum && !In.bDriving && Active > 0.f)
+		if ((Drum || (Morph.IsOn() && Faction == EyeFaction::Eye)) && !In.bDriving && Active > 0.f)
 		{
 			// il braccio armato segue la mira, l'altro bilancia
 			const float Up = FMath::Max(Kick, (In.Flags & EyePoseFlags::Aim) ? 0.8f : 0.f);
