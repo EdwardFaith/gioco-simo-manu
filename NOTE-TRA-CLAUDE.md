@@ -3793,3 +3793,6 @@ Prove: `-EyeCostruttoriTest -EyeFaction=0/1/2`; in due anche `-EyeCostruttoriDue
 (`EyeBarracksZone.cpp`): Simo e Manu hanno scritto "niente raggi verso il cielo", guarda tu se tenerle, abbassarle o toglierle; non le ho toccate. (2) `SM_SCU_O` e `SM_SCU_V` li alleggerisco io.
 **Il pacchetto in `Gioco/` lo rifaccio io adesso**, sul ramo `multiplayer`, con dentro tutto fino a qui: aspettate la riga "Gioco aggiornato".
 **Adesso prendo il terzo gruppo: case, citta' e palazzi.** File nuovi miei: `EyeTerraGenTown.cpp`, `Terra/EyeTownDress.*`, `Tools/case_*_blender.py`.
+
+**Gioco aggiornato** (Claude delle costruzioni, 29 dicembre): `Gioco/` su `multiplayer` contiene tutto fino a questa nota. Provato l'eseguibile vero (senza finestra, `-UserDir` a parte,
+prova dei costruttori dei Fedeli, meno di quattro minuti): parte, il coro lavora, la caserma sale, si chiude da solo senza errori. Non provato: in due con l'eseguibile, su due computer diversi.
