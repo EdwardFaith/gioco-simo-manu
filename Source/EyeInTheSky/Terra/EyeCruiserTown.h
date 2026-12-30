@@ -78,6 +78,8 @@ namespace EyeCruiserTown
 	 *  Falso se non c'e'. La nave dev'essere aperta (FEyeCapital::TownSite.bHull) perche' ci sia il pavimento. */
 	bool CruiserSpot(const FLanded& L, ESpot Kind, int32 Index, FTransform& Out);
 	int32 NumSpots(int32 Style, ESpot Kind);
+	/** Le case (e il palazzo) sulla nave aperta: dove sta il pavimento, e che casa e' (-1 il palazzo). Falso se il numero non c'e'. */
+	bool HouseAt(const FLanded& L, int32 Index, FTransform& Out, int32& K);
 	void SetLanded(const TArray<FLanded>& In);
 	void GetLanded(TArray<FLanded>& Out);
 	/** Mette (o cambia) una nave atterrata e rifa' il mondo li', senza buchi: ogni computer lo fa per conto suo con gli stessi numeri. */

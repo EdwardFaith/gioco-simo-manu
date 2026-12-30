@@ -113,8 +113,14 @@ void UEyeCruiserTownTour::Tick(float Dt)
 		{ { 0.f, FVector(34, 14, 6), FVector(-4, -2, 13) }, { 0.f, FVector(20, 7, 155.5), FVector(-14, -1, 157) }, { 0.f, FVector(92, 16, 6), FVector(30, 0, 14) } },
 		{ { 0.f, FVector(131, 227, 6.5), FVector(35, 250, 11) }, { 0.f, FVector(150, 110, 7), FVector(0, 0, 40) }, { 0.f, FVector(14, -6, 97.5), FVector(-3, 0, 100) } },
 		{ { 0.f, FVector(40, -14, 6), FVector(-86, 2, 34) }, { 0.f, FVector(170, 22, 6), FVector(214, 0, 14) }, { 0.f, FVector(92, 150, 8), FVector(74, 98, 9) } } };
+	// per le strade e sui tetti: k0, k1, k2
+	static const FView Streets[3][3] = {
+		{ { 0.f, FVector(25, -246, 77), FVector(62, -196, 82) }, { 0.f, FVector(92, -180, 96), FVector(30, -232, 76) }, { 0.f, FVector(92, -142, 8), FVector(60, -196, 42) } },
+		{ { 0.f, FVector(222, -12, 67), FVector(140, 4, 96) }, { 0.f, FVector(352, -34, 40), FVector(250, 6, 46) }, { 0.f, FVector(136, 60, 96), FVector(20, 0, 160) } },
+		{ { 0.f, FVector(77, 29, 96), FVector(-50, 0, 118) }, { 0.f, FVector(220, 51, 40), FVector(160, 14, 88) }, { 0.f, FVector(-202, -19, 93), FVector(-50, 0, 112) } } };
 	const FString& Tm = Times[Shot];
-	const int32 In = Tm.StartsWith(TEXT("i")) ? FMath::Clamp(FCString::Atoi(*Tm.Mid(1)), 0, 2) : -1;
+	const bool bStreet = Tm.StartsWith(TEXT("k"));
+	const int32 In = bStreet || Tm.StartsWith(TEXT("i")) ? FMath::Clamp(FCString::Atoi(*Tm.Mid(1)), 0, 2) : -1;
 	// v in volo, un numero = quanto e' aperta, p da terra senza blocchi. Coi blocchi nel mondo: t dall'alto, q da terra, b dopo una bomba
 	const bool bBomb = Tm == TEXT("b"), bLand = Tm == TEXT("t") || Tm == TEXT("q") || bBomb || In >= 0, bFly = Tm == TEXT("v"), bNear = Tm == TEXT("p") || Tm == TEXT("q") || bBomb;
 	const float T = bFly ? -1.f : (bNear ? 2.f : (bLand ? 1.f : FCString::Atof(*Tm)));
@@ -153,7 +159,7 @@ void UEyeCruiserTownTour::Tick(float Dt)
 	while (k + 1 < V.Num() - 1 && V[k + 1].T <= T) { ++k; }
 	const float U = FMath::Clamp((T - V[k].T) / FMath::Max(0.001f, V[k + 1].T - V[k].T), 0.f, 1.f);
 	{ const bool bLow = !bFly && T >= 0.3f; EyeCruiserTown::Beacon(99, bFly ? Ground.GetLocation() + Rig.Ship->Heart : Ground.GetLocation(), FMath::Max(EyeCruiserTown::Reach(St), 340.f) * VoxelSize, bLow ? (float)Ground.GetLocation().Z + 600.f : -1.0e7f); }
-	const FView* Se = In >= 0 ? &Inside[FMath::Clamp(St, 0, 2)][In] : nullptr;
+	const FView* Se = In >= 0 ? &(bStreet ? Streets : Inside)[FMath::Clamp(St, 0, 2)][In] : nullptr;
 	const FVector From = Ground.TransformPosition((Se ? Se->From : bNear ? V.Last().From : FMath::Lerp(V[k].From, V[k + 1].From, U)) * VoxelSize), At = Ground.TransformPosition((Se ? Se->At : bNear ? V.Last().At : FMath::Lerp(V[k].At, V[k + 1].At, U)) * VoxelSize);
 	FVector Eye = From;
 	if (bNear && W->IsGeneratedAt(Eye)) { Eye.Z = FMath::Max(Eye.Z, W->GroundZ(Eye) + 190.0); }
@@ -241,17 +247,21 @@ void UEyeCruiserTownTour::Walk(const AEyeVoxelWorld* W, int32 Style) const
 		}
 		return false;
 	};
-	bool bLift = false;
-	for (int32 i = 0; i < Q.Num() || !bLift; ++i)
+	const int32 Lifts = FMath::Min(EyeCruiserTown::NumSpots(Style, EyeCruiserTown::ESpot::LiftDown), EyeCruiserTown::NumSpots(Style, EyeCruiserTown::ESpot::LiftUp));
+	TSet<int32> Taken;
+	auto Ride = [&]()   // arrivati dappertutto a piedi: adesso si prende un ascensore a cui si arriva
 	{
-		if (i >= Q.Num())
+		for (int32 n = 0; n < Lifts; ++n)
 		{
-			// arrivati dappertutto a piedi: adesso si prende l'ascensore, se ci si arriva
-			bLift = true; --i;
 			FTransform X; FIntVector V;
-			if (EyeCruiserTown::CruiserSpot(Site, EyeCruiserTown::ESpot::LiftDown, 0, X) && Near(X.GetLocation(), V, true) && EyeCruiserTown::CruiserSpot(Site, EyeCruiserTown::ESpot::LiftUp, 0, X) && Near(X.GetLocation(), V, false) && !Seen[At(V.X, V.Y, V.Z)]) { Seen[At(V.X, V.Y, V.Z)] = true; Q.Add(V); }
-			continue;
+			if (Taken.Contains(n) || !EyeCruiserTown::CruiserSpot(Site, EyeCruiserTown::ESpot::LiftDown, n, X) || !Near(X.GetLocation(), V, true) || !EyeCruiserTown::CruiserSpot(Site, EyeCruiserTown::ESpot::LiftUp, n, X) || !Near(X.GetLocation(), V, false)) { continue; }
+			Taken.Add(n);
+			if (!Seen[At(V.X, V.Y, V.Z)]) { Seen[At(V.X, V.Y, V.Z)] = true; Q.Add(V); return true; }
 		}
+		return false;
+	};
+	for (int32 i = 0; i < Q.Num() || Ride(); ++i)
+	{
 		const FIntVector V = Q[i];
 		uint8& M = Map[V.X + N * (N - 1 - V.Y)];
 		M = FMath::Max(M, (uint8)FMath::Min(255, 40 + (V.Z - 2) * 2));
@@ -275,6 +285,24 @@ void UEyeCruiserTownTour::Walk(const AEyeVoxelWorld* W, int32 Style) const
 		for (int32 j = 0; j < Num; ++j) { FTransform X; FIntVector V; Ok += EyeCruiserTown::CruiserSpot(Site, (EyeCruiserTown::ESpot)k, j, X) && Near(X.GetLocation(), V, true) ? 1 : 0; }
 		if (Num && k != (int32)EyeCruiserTown::ESpot::Core) { NAVE_DICE(TEXT("EyeNave: %d posto %s: ci si arriva a piedi in %d su %d%s"), Style, Names[k], Ok, Num, Ok == Num ? TEXT("") : TEXT("  SBAGLIATO")); }
 	}
+	NAVE_DICE(TEXT("EyeNave: %d ascensori presi: %d su %d"), Style, Taken.Num(), Lifts);
+	// le case: ci si entra? Bastano dodici posti raggiunti vicino al centro, sul pavimento o al piano della porta
+	int32 In = 0, All = 0; FString No;
+	FTransform X; int32 K = 0;
+	for (int32 h = 0; EyeCruiserTown::HouseAt(Site, h, X, K); ++h)
+	{
+		const double Sc = X.GetScale3D().X;
+		if (Sc < 0.05) { continue; }
+		const FIntVector C(FMath::FloorToInt(X.GetLocation().X / VoxelSize) - Site.O.X + R, FMath::FloorToInt(X.GetLocation().Y / VoxelSize) - Site.O.Y + R, FMath::RoundToInt(X.GetLocation().Z / VoxelSize) - Z0);
+		if (C.Z + 30 >= H) { continue; }   // sopra il tetto del mondo non ci sono blocchi
+		const int32 Rad = FMath::RoundToInt((K < 0 ? 26.0 : 6.0) * Sc), Want = K < 0 ? 150 : 12;   // nel palazzo in mezzo c'e' la colonna: si guarda la sala attorno, dove c'e' un soffitto
+		auto Roof = [&](const FIntVector& V) { if (K >= 0) { return true; } for (int32 z = V.Z + 4; z < H; ++z) { if (Solid[At(V.X, V.Y, z)]) { return true; } } return false; };
+		int32 Got = 0;
+		for (int32 z = -1; z < FMath::RoundToInt(20.0 * Sc); ++z) for (int32 y = -Rad; y <= Rad; ++y) for (int32 x = -Rad; x <= Rad; ++x) { const FIntVector V = C + FIntVector(x, y, z); if (V.X > 0 && V.Y > 0 && V.Z > 0 && V.X < N && V.Y < N && V.Z < H && Seen[At(V.X, V.Y, V.Z)] && Roof(V)) { ++Got; } }
+		++All; In += Got >= Want ? 1 : 0;
+		if (Got < Want) { No += FString::Printf(TEXT(" n%d(tipo %d a %d %d %d)"), h, K, C.X - R, C.Y - R, C.Z - 2); }
+	}
+	NAVE_DICE(TEXT("EyeNave: %d case in cui si entra: %d su %d%s%s"), Style, In, All, No.IsEmpty() ? TEXT("") : TEXT(". No:"), *No.Left(900));
 	TArray<uint8> F;
 	const FString Head = FString::Printf(TEXT("P5\n%d %d\n255\n"), N, N);
 	for (const TCHAR C : Head) { F.Add((uint8)C); }

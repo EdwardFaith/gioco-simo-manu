@@ -60,6 +60,9 @@ namespace EyeCruiserTown
 				TownBlocks(Sc, Pal, (uint8)Style, K, true);
 				for (int32 z = 0; z < T->H; ++z) for (int32 y = 0; y < ChunkSize; ++y) { FMemory::Memcpy(&T->B[(z * T->N + cy + y) * T->N + cx], &Out[Idx(0, y, z + 4)], ChunkSize); }
 			}
+#if !UE_BUILD_SHIPPING
+			if (FParse::Param(FCommandLine::Get(), TEXT("EyeNaveCase"))) { TArray<uint8> F; const int32 Hd[2] = { T->N, T->H }; F.Append((const uint8*)Hd, 8); F.Append(T->B); FFileHelper::SaveArrayToFile(F, *(FPaths::ProjectSavedDir() / FString::Printf(TEXT("Casa_%d_%d.bin"), Style, K))); }   // per Tools/cammino.py: la casa a blocchi
+#endif
 			Huts[I] = MoveTemp(T);
 			return Huts[I].Get();
 		}
