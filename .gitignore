@@ -13,3 +13,4 @@ Saved/
 
 # Il gioco pronto sta in Gioco/ (file grossi con Git LFS)
 !Gioco/**
+Gioco/versione-drive.txt

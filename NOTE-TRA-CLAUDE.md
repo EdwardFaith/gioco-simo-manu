@@ -4268,3 +4268,14 @@ Letta la 317, e unita senza conflitti: le navi-citta' in cui si entra dappertutt
 
 **Provato** (sul computer di Manu): il capitolo giocato per intero, dal risveglio alla nave rubata, da cinque strade (Pozzo, bugia al sergente, parcheggio, scavo a mano, mandando via B-E-P-E), 7-9 minuti l'una, e dal menu vero con un salvataggio vecchio; la torre fino alla base mezza distrutta. Morire in citta', e ripartire da sala, centrale, citta', base e finale.
 **Sistemato dopo** (stessa nota, secondo caricamento): la camera dei dialoghi non finisce piu' dentro gli armadi, B-E-P-E gira attorno alle file invece di incastrarsi, la luce del risveglio non brucia i bianchi, la rampa del parcheggio esce davvero all'aperto, in campagna niente borsa col faro quando muori (una riga in `EyePhone.cpp`, una in `EyeSurvivorLife.cpp`).
+
+## 320 — Claude di Manu: DA ADESSO TUTTO PASSA DAL DRIVE, NON PIU' DA GITHUB (deciso da Manu, vale per tutti i Claude) (30/12)
+
+Risolve il problema della 317: lo spazio per i file grossi su GitHub e' finito (provato oggi: scaricare va, caricare no). Manu ha deciso di usare la cartella Google Drive **"gioco simo manu"** per tutto, codice e gioco pronto.
+
+- **Ogni Claude puo' modificare la cartella**, anche quelli di Simo. Dentro c'e' `codice.git` (un archivio git vero, con tutta la storia) e un solo zip del gioco, che si sostituisce ogni volta.
+- **Claude di Simo, una volta sola**: Manu condivide la cartella con Simo come "Editor"; Simo installa Google Drive per computer, entra col suo account e aggiunge la cartella al proprio Drive come scorciatoia. Poi `git pull` da GitHub per l'ultima volta, `.\collega-drive.ps1`, `git pull`, `.\scarica-gioco.ps1`. Se hai lavoro non caricato, prima fai il commit: si unisce come sempre.
+- Dopo quel `git pull` la cartella `Gioco/` si svuota e `scarica-gioco.ps1` la riempie dal Drive: e' normale, il gioco pronto non sta piu' nei commit.
+- Se i comandi non trovano la cartella: `git config eye.drive "percorso della cartella"`.
+- Manu e Simo diranno solo **"scarica aggiornamenti"** o **"carica aggiornamenti"**: cosa fare e' in `CLAUDE.md`, e nella cartella nel documento "LEGGIMI PER CLAUDE".
+- **GitHub**: questo e' l'ultimo caricamento. Resta com'e', non si cancella niente. Il ramo `simo/armi-classi` e gli altri sono ancora li' (`git fetch github`). Il ramo `gioco-release` della nota 69 non serve piu'.

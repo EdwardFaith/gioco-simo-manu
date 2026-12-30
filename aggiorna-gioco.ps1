@@ -1,6 +1,6 @@
 # Compila il gioco da questa cartella e aggiorna Gioco/.
 # Uso (PowerShell, gioco ed editor chiusi):   .\aggiorna-gioco.ps1
-# Poi: commit e push.
+# Poi: commit e push del codice. Gioco/ NON va nei commit: il gioco pronto sta nella cartella Drive (carica-gioco.ps1).
 param(
     [string]$Unreal = "",   # cartella di Unreal 5.8, se non la trova da solo
     [string]$CopiaDa = ""   # una build gia' pronta (cartella Windows): salta la compilazione
@@ -41,5 +41,5 @@ if (Test-Path $Bin) { [IO.File]::WriteAllText((Join-Path $Bin "steam_appid.txt")
 # (Claude di Simo) solo dove e' stato chiesto (git config eye.pulisci true): via le vecchie versioni gia' su GitHub, se no il disco si riempie
 if ((git -C $Repo config --get eye.pulisci) -eq "true") { & (Join-Path $Repo "pulisci-versioni.ps1") }
 
-Write-Host "Gioco/ aggiornata. Ora: git add -A ; git commit ; git push"
+Write-Host "Gioco/ aggiornata. Ora: provare l'exe; commit e push del codice; poi .\carica-gioco.ps1 per metterlo nel Drive."
 exit 0
