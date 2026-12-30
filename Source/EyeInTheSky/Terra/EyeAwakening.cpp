@@ -132,6 +132,19 @@ namespace EyeAwakening
 			const FVector Top = Ground - Down * (GunMax - GunMin), Fwd = FRotator(0.f, FaceYaw + Num(TEXT("mano"), -16.f), 0.f).Vector(), X = (Fwd - Down * FVector::DotProduct(Fwd, Down)).GetSafeNormal();
 			Hands(P)->Reach(1, Top - Down * (Num(TEXT("su"), 2.6f) + Off) - X * Num(TEXT("giu"), 3.4f), FRotationMatrix::MakeFromXZ(X, Down).ToQuat(), G, Quick);
 		}
+		/** Da che parte delle due file di armadi: -1, 0 (la navata), 1. */
+		int32 Lane(const FVector& Q) { return Q.Y > At(0.f, 3.5f).Y ? 1 : (Q.Y < At(0.f, -3.5f).Y ? -1 : 0); }
+		/** B-E-P-E in giro per la sala: gli armadi non si attraversano, si passa in fondo, fra le file e la porta. Da richiamare ogni tanto. */
+		void Route(AEyeBepe* B, const FVector& To, float FaceYaw)
+		{
+			const FVector F = B->Feet();
+			const int32 A = Lane(F), Z = Lane(To);
+			if (A == Z) { B->Go(To, FaceYaw); return; }
+			auto Row = [](int32 L) { return L == 0 ? 0.5f : L * 6.3f; };
+			const int32 N = A == 0 ? Z : 0;   // la corsia dopo
+			if (FMath::Abs(F.X - At(38.f, 0.f).X) > 45.f) { B->Go(FVector(At(38.f, 0.f).X, A == 0 ? F.Y : At(0.f, Row(A)).Y, F.Z), FaceYaw); }
+			else { B->Go(At(38.f, Row(N)), FaceYaw); }
+		}
 		// ------------------------------------------------------------ la sala: le cose che ci stanno dentro (i muri li fa EyeDeepCity)
 		void Racks(FRandomStream& R)
 		{
@@ -169,7 +182,7 @@ namespace EyeAwakening
 			SpareArm = Pr->Put(TEXT("KP_AvambraccioS"), ArmRest(), FRotator::ZeroRotator); SpareShell = Pr->Put(TEXT("KP_GuscioAvambraccioS"), ArmRest(), FRotator::ZeroRotator);
 			Pr->Light(BenchAt() + FVector(-60.f, 0.f, 175.f), FLinearColor(1.f, 0.80f, 0.52f), 6200.f, 520.f);
 			Alarm = Pr->Light(At(HallX - 2.f, 0.f, 7.f), FLinearColor(1.f, 0.10f, 0.05f), 26000.f, 1700.f);
-			WreckLight = Pr->Light(WreckAt() + FVector(0.f, -120.f, 150.f), FLinearColor(0.35f, 0.85f, 1.f), 2100.f, 520.f);
+			WreckLight = Pr->Light(WreckAt() + FVector(-20.f, -130.f, 210.f), FLinearColor(0.35f, 0.85f, 1.f), 3700.f, 640.f);
 			Pr->Light(At(4.f, 0.f, 9.f), FLinearColor(1.f, 0.12f, 0.06f), 17000.f, 1700.f);
 			for (int32 k = 0; k < 4; ++k) { Pr->Light(At(6.f + k * 10.f, k % 2 ? -10.f : 10.f, 4.f), FLinearColor(0.25f, 0.6f, 1.f), 1800.f, 700.f); }   // le lucine dei server, in fondo alle corsie
 		}
@@ -714,6 +727,15 @@ namespace EyeAwakening
 		const float X = Me.X / VoxelSize - S.C.X;
 		AEyeBepe* B = S.Bepe.Get();
 		if (!B) { return; }
+		if (UPointLightComponent* L = WreckLight.Get())
+		{
+			// la lampada sul corpo: finche' lo cerchi dalle telecamere ti chiama, poi si calma e, quando ti alzi, sale con te (se no brucia i bianchi)
+			const bool bCall = S.Step == Cams && bPower && Cam == 2, bUp = S.Step >= Stand;
+			const float Want = bCall ? 9000.f + 5000.f * FMath::Sin(S.Clock * 5.f) : bUp ? EyeStory::Num(TEXT("wl2"), 5200.f) : EyeStory::Num(TEXT("wl1"), 3700.f);
+			const FVector To = WreckAt() + FVector(-20.f, -130.f, bUp ? EyeStory::Num(TEXT("wz2"), 330.f) : EyeStory::Num(TEXT("wz1"), 210.f));
+			L->SetIntensity(FMath::FInterpTo(L->Intensity, Want, Dt, bCall ? 25.f : 3.f));
+			L->SetWorldLocation(FMath::VInterpTo(L->GetComponentLocation(), To, Dt, 2.f));
+		}
 		if (USpotLightComponent* L = DayLight.Get()) { const bool bSee = EyeDeepAir::K() > 0.35f; if (L->IsVisible() != bSee) { L->SetVisibility(bSee); } }   // da fuori il Pozzo e' solo un buco
 		if (AEyeTerraSky* Sky = AEyeTerraSky::Get(P)) { if (S.Step < Base) { Sky->SetTimeOfDay(0.33f); } else if (S.Step < Free) { Sky->SetTimeOfDay(0.645f); } }   // di sotto e' sempre mezzogiorno: la luce cade dritta nel Pozzo
 		// le luci d'emergenza, una fila alla volta
@@ -824,7 +846,6 @@ namespace EyeAwakening
 				if (bPower && Cam == 2)
 				{
 					B->Arms(EBepeArms::Point, 0.4f);
-					if (UPointLightComponent* L = WreckLight.Get()) { L->SetIntensity(9000.f + 5000.f * FMath::Sin(S.Clock * 5.f)); }
 					if (Holding(P, Dt, 1.3f, TEXT("TIENI F   ENTRA NEL CORPO"))) { Go(1, Enter); CamView(Cam, RiseFrom, RiseRot); Sound(P, TEXT("power_hack"), 1.f, 0.7f); Quiet(); }
 				}
 			}
@@ -1046,7 +1067,9 @@ namespace EyeAwakening
 			if (Phase == 0 && !S.bHand && !S.bSent)
 			{
 				// prende il braccio dal banco e te lo porta
-				if (S.T > 2.f && (B->Arrived(60.f) || S.T > 10.f))
+				const FVector Spot0 = BenchAt() + FVector(-78.f, 10.f, 0.f);
+				if (FMath::Fmod(S.T, 0.3f) < Dt) { Route(B, Spot0, 0.f); }
+				if (S.T > 2.f && (FVector::Dist2D(B->Feet(), Spot0) < 70.f || S.T > 14.f))
 				{
 					Phase = 1; B->Arms(EBepeArms::Hold); B->Feel(EBepeMood::Proud); SoundAt(P, TEXT("reload_mag"), BenchAt(), 0.8f, 0.7f); B->Beep();
 				}
@@ -1054,9 +1077,9 @@ namespace EyeAwakening
 			else if (Phase == 1)
 			{
 				const float D = (float)FVector::Dist2D(B->Feet(), Me);
-				if (D > 184.f) { if (FMath::Fmod(S.T, 0.4f) < Dt) { B->Go(Me + (B->Feet() - Me).GetSafeNormal2D() * 152.f, (Me - B->Feet()).Rotation().Yaw); } }
+				if (D > 184.f || Lane(B->Feet()) != Lane(Me)) { if (FMath::Fmod(S.T, 0.4f) < Dt) { Route(B, Me + (Lane(B->Feet()) == Lane(Me) ? (B->Feet() - Me).GetSafeNormal2D() * 152.f : FVector::ZeroVector), (Me - B->Feet()).Rotation().Yaw); } }
 				B->Arms(EBepeArms::Hold);
-				if (D < 214.f && !S.Lines.Num() && S.T > 4.f)
+				if (D < 214.f && Lane(B->Feet()) == Lane(Me) && !S.Lines.Num() && S.T > 4.f)
 				{
 					S.Prompt = TEXT("F   GUARDA COSA TI HA PORTATO"); S.bMineUse = true;
 					if (S.bUse || Test()) { Phase = 2; bAsked = true; Quiet(); S.bLock = true; S.Screen = EScreen::Talk; if (AEyeStoryHands* H = S.Hands.Get()) { H->Show(1, false); } if (AEyeDoll* Dl = S.Doll.Get()) { Dl->HasHead(true); } EyeTalk::Start(EyeTalk::Offer); break; }

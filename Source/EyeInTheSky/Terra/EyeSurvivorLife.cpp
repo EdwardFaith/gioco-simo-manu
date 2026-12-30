@@ -2818,6 +2818,7 @@ void AEyeSurvivor::Respawn()
 		if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnRespawn(); }
 		return;
 	}
+	if (!EyeStory::Active())   // (Claude di Manu) in campagna ti sveglia B-E-P-E
 	ShowMessage(FString(bBed ? TEXT("TI SVEGLI NEL TUO LETTO. ") : (BirthPoint.Z > 0.f ? TEXT("TI SVEGLI NELLA TUA CAPITALE. ") : TEXT("TI SVEGLI DOVE SEI NATO. "))) + (bBag ? TEXT("IL TUO ZAINO E' RIMASTO DOVE SEI MORTO: SEGUI IL SEGNO (TELEFONO: O)") : TEXT("")), 6.f, false);
 	if (AEyeSpiderBot* Bot = AEyeSpiderBot::Get(this)) { Bot->OnRespawn(); }
 }

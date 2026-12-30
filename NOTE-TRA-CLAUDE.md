@@ -4266,5 +4266,5 @@ Letta la 317, e unita senza conflitti: le navi-citta' in cui si entra dappertutt
 
 **Per provare la campagna da soli**: `-EyeFaction=0 -EyeRisveglioTest` (la gioca da sola e fa le foto `EyeRisveglio_*`), con `-EyeStrada=pozzo|bugia|torre|parcheggio|scavo|via`; il giro della citta' e' `-EyeFaction=0 -EyeSepoltaTest`.
 
-**Provato** (sul computer di Manu): il capitolo giocato per intero dal risveglio alla nave rubata da tre strade (Pozzo, bugia al sergente, parcheggio), 7-9 minuti l'una, nessun arresto; la torre fino alla base mezza distrutta. Morire in citta', e ripartire da sala, centrale, citta', base e finale.
-**Non ancora provato mentre scrivo**: lo scavo a mano, mandare via B-E-P-E, il pacchetto. Se trovo qualcosa correggo e lo aggiungo qui.
+**Provato** (sul computer di Manu): il capitolo giocato per intero, dal risveglio alla nave rubata, da cinque strade (Pozzo, bugia al sergente, parcheggio, scavo a mano, mandando via B-E-P-E), 7-9 minuti l'una, e dal menu vero con un salvataggio vecchio; la torre fino alla base mezza distrutta. Morire in citta', e ripartire da sala, centrale, citta', base e finale.
+**Sistemato dopo** (stessa nota, secondo caricamento): la camera dei dialoghi non finisce piu' dentro gli armadi, B-E-P-E gira attorno alle file invece di incastrarsi, la luce del risveglio non brucia i bianchi, la rampa del parcheggio esce davvero all'aperto, in campagna niente borsa col faro quando muori (una riga in `EyePhone.cpp`, una in `EyeSurvivorLife.cpp`).

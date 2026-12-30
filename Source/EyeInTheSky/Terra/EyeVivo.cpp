@@ -2,6 +2,7 @@
 // inquadrature e si fanno foto senza riavviare. Una riga, un ordine; quando finisce scrive "EyeVivo: fatto N". Solo per le prove.
 //   v nome numero              un numero di EyeDeepAir::Tune          c comando            un comando della console
 //   n nome numero              un numero delle scene (EyeStory::Num)
+//   b U V da a = i blocchi di una colonna | o cm = elenca cosa c'e' davanti alla camera | x modello 0|1 = lo spegne/accende
 //   r passo                    riparte da un passo salvato        t U V H | g yaw pitch   sposta e gira il giocatore | e = tasto F | m = muore
 //   p U V H yaw pitch [fov]    la camera (coordinate della citta')    p off                torna al giocatore
 //   a U V H  U V H [fov]      la camera che guarda un punto, come nelle riprese (EyeShots)
@@ -17,6 +18,7 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/HUD.h"
@@ -25,6 +27,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
+#include "UObject/UObjectIterator.h"
 
 namespace EyeStory
 {
@@ -87,6 +90,36 @@ void EyeVivo(UObject* Ctx, AEyeSurvivor* Me, float Dt)
 		else if (C == TEXT("t") && W.Num() > 3) { Me->Teleport(Pos(W, 1)); }
 		else if (C == TEXT("g")) { Me->SetView(N(1), N(2)); }
 		else if (C == TEXT("e")) { EyeStory::S.bUseTest = true; }
+		else if (C == TEXT("o") && PC && PC->PlayerCameraManager)
+		{
+			// che cosa c'e' davanti alla camera: i pezzi visibili a meno di N cm, dal piu' vicino
+			const FVector Eye = PC->PlayerCameraManager->GetCameraLocation(), Fw = PC->PlayerCameraManager->GetCameraRotation().Vector();
+			TArray<TPair<float, FString>> L;
+			for (TObjectIterator<UPrimitiveComponent> It; It; ++It)
+			{
+				UPrimitiveComponent* Q = *It;
+				if (!IsValid(Q) || Q->GetWorld() != Me->GetWorld() || !Q->IsRegistered() || !Q->IsVisible() || (Q->GetOwner() && Q->GetOwner()->IsHidden())) { continue; }
+				const FBox Bx = Q->Bounds.GetBox();
+				const float D = FMath::Sqrt((float)Bx.ComputeSquaredDistanceToPoint(Eye));
+				if (D > N(1, 120.f) || Bx.GetExtent().GetMax() > 2000.f) { continue; }
+				const UStaticMeshComponent* M = Cast<UStaticMeshComponent>(Q);
+				L.Add({ D, FString::Printf(TEXT("%.0f cm, angolo %.0f, mezzo lato %s, %s / %s / %s"), D, FMath::RadiansToDegrees(FMath::Acos((float)FVector::DotProduct((Bx.GetCenter() - Eye).GetSafeNormal(), Fw))), *Bx.GetExtent().ToCompactString(), Q->GetOwner() ? *Q->GetOwner()->GetClass()->GetName() : TEXT("-"), *Q->GetName(), M && M->GetStaticMesh() ? *M->GetStaticMesh()->GetName() : TEXT("-")) });
+			}
+			L.Sort([](const TPair<float, FString>& X, const TPair<float, FString>& Y) { return X.Key < Y.Key; });
+			for (int32 i = 0; i < FMath::Min(40, L.Num()); ++i) { UE_LOG(LogTemp, Display, TEXT("EyeVivo: vicino: %s"), *L[i].Value); }
+		}
+		else if (C == TEXT("b") && W.Num() > 4)
+		{
+			// b U V da a : i blocchi di una colonna, dal basso
+			FString L;
+			for (int32 h = (int32)N(3); h <= (int32)N(4); ++h) { L += FString::Printf(TEXT("%d:%d "), h, (int32)EyeStory::Get(AEyeVoxelWorld::Get(Me), (int32)N(1) + EyeDeep::StoryU, (int32)N(2) - EyeDeep::StoryV, h + EyeDeep::Floor - EyeDeep::StoryZ)); }
+			UE_LOG(LogTemp, Display, TEXT("EyeVivo: colonna %s %s: %s"), *W[1], *W[2], *L);
+		}
+		else if (C == TEXT("x") && W.Num() > 2)
+		{
+			// x nome 0|1 : spegne o accende i pezzi col modello che si chiama cosi'
+			for (TObjectIterator<UStaticMeshComponent> It; It; ++It) { if (IsValid(*It) && It->GetWorld() == Me->GetWorld() && It->GetStaticMesh() && It->GetStaticMesh()->GetName().Contains(W[1])) { It->SetVisibility(N(2) > 0.f); } }
+		}
 		else if (C == TEXT("m")) { Me->bGodMode = false; Me->DebugDie(); }
 		else if (C == TEXT("c") && PC) { PC->ConsoleCommand(Ln.Mid(2)); }
 		else if (C == TEXT("h")) { Hour = N(1, -1.f); }

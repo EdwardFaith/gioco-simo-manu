@@ -8,6 +8,7 @@
 #include "Terra/EyeVoxelWorld.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/SpotLightComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 
@@ -148,6 +149,7 @@ namespace EyeTalk
 		FVector CamAt = FVector::ZeroVector;
 		FRotator CamRot = FRotator::ZeroRotator;
 		FVector2D Peek = FVector2D::ZeroVector;
+		float Side = 0.f, Zoom = 1.f, SeeT = 0.f;   // da che lato e quanto vicino sta la camera del dialogo
 		bool bRadio = false;
 		bool Holds(ECond C)
 		{
@@ -170,6 +172,26 @@ namespace EyeTalk
 			if (W != B) { if (const AEyeTerraEnemy* E = Cast<AEyeTerraEnemy>(Friend.Get())) { return E->GetHeadLocation(); } }
 			const AEyeBepe* R = S.Bepe.Get();
 			return R ? R->Head() : S.Bepe.IsValid() ? FVector::ZeroVector : CamAt + CamRot.Vector() * 200.f;
+		}
+		/** Da qui si vede la faccia? No se in mezzo c'e' un muro, o se la camera finisce dentro un armadio, un'auto, una cassa. */
+		bool Clear(const AEyeSurvivor* P, const FVector& Fc, const FVector& From)
+		{
+			const FVector D = From - Fc; const float L = (float)D.Size();
+			if (L < 60.f) { return false; }
+			if (const AEyeVoxelWorld* Vw = AEyeVoxelWorld::Get(P)) { FIntVector V0; FVector Hp, Hn; float Hd = 0.f; if (Vw->Raycast(Fc + D / L * 30.f, D / L, L - 30.f + 18.f, V0, Hp, Hn, Hd)) { return false; } }
+			if (const AActor* Pr = S.Props.Get())
+			{
+				TInlineComponentArray<UStaticMeshComponent*> Q(Pr);
+				for (const UStaticMeshComponent* C : Q)
+				{
+					if (!C->IsVisible()) { continue; }
+					const FBox Bx = C->Bounds.GetBox(); const float Big = (float)Bx.GetExtent().GetMax();
+					if (Big < 30.f || Big > 400.f) { continue; }                       // le cose piccole sfuocano e basta; quelle enormi sono cave
+					if (Bx.ExpandBy(-4.f).IsInside(Fc)) { continue; }                  // chi parla ci sta gia' dentro (una pedana, una tettoia)
+					if (Bx.ExpandBy(16.f).IsInside(From) || FMath::LineBoxIntersection(Bx, Fc, From, From - Fc)) { if (EyeStory::Num(TEXT("spia"), 0.f) > 0.f) { UE_LOG(LogTemp, Display, TEXT("EyeTalk: copre %s a %s, mezzo lato %s"), C->GetStaticMesh() ? *C->GetStaticMesh()->GetName() : TEXT("-"), *Bx.GetCenter().ToCompactString(), *Bx.GetExtent().ToCompactString()); } return false; }
+				}
+			}
+			return true;
 		}
 		/** Le luci di scena: una calda davanti, un filo di colore dietro, e lo sfondo fuori fuoco. */
 		void Light(AEyeSurvivor* P, uint8 W, const FVector& Fc)
@@ -301,11 +323,25 @@ namespace EyeTalk
 				// mezzo busto di tre quarti; se dietro c'e' un muro ci si ferma prima
 				FVector D = Eye - Fc; D.Z = 0.f;
 				const bool bGift = W == B && S.Step == EyeAwakening::Hall && !S.bHand && !S.bSent;   // ti porge il braccio: si guarda un po' dall'alto e di lato, se no il braccio gli copre la faccia
-				D = FRotator(0.f, W == B ? (bGift ? Num(TEXT("gy"), -26.f) : -9.f) : 17.f, 0.f).RotateVector(D.GetSafeNormal(1e-4, FVector::ForwardVector));
-				float Far = W == B ? 150.f : 205.f;
-				if (const AEyeVoxelWorld* Vw = AEyeVoxelWorld::Get(P)) { FIntVector V0; FVector Hp, Hn; float Hd = 0.f; if (Vw->Raycast(Fc + D * 40.f, D, Far, V0, Hp, Hn, Hd)) { Far = FMath::Max(70.f, Hd + 15.f); } }
-				Far = FMath::Clamp((float)FVector::Dist2D(Eye, Fc) - 42.f, 74.f, Far);
-				Want = Fc + D * Far + FVector(0.f, 0.f, W == B ? (bGift ? Num(TEXT("gz"), 38.f) : 12.f) : 0.f);
+				D = D.GetSafeNormal(1e-4, FVector::ForwardVector);
+				const float Turn0 = W == B ? (bGift ? Num(TEXT("gy"), -26.f) : -9.f) : 17.f, Up = W == B ? (bGift ? Num(TEXT("gz"), 38.f) : 12.f) : 0.f;
+				const float Far = FMath::Clamp((float)FVector::Dist2D(Eye, Fc) - 42.f, 74.f, W == B ? 150.f : 205.f);
+				auto SpotAt = [&](float A, float K) { return Fc + FRotator(0.f, A, 0.f).RotateVector(D) * FMath::Max(74.f, Far * K) + FVector(0.f, 0.f, Up); };
+				if (LastW != W) { Side = Turn0; Zoom = 1.f; SeeT = 0.f; }
+				if ((SeeT -= Dt) <= 0.f)
+				{
+					// si resta dove si e' finche' si vede; se no il primo posto libero, prima di lato e poi piu' vicino
+					SeeT = 0.3f;
+					if (Zoom < 0.f || !Clear(P, Fc, SpotAt(Side, Zoom)))
+					{
+						bool bGot = false;
+						for (float K : { 1.f, 0.78f, 0.6f }) { for (float A : { Turn0, -Turn0, Turn0 * 0.4f, -Turn0 * 0.4f, Turn0 * 1.8f, -Turn0 * 1.8f }) { if (!bGot && Clear(P, Fc, SpotAt(A, K))) { bGot = true; Side = A; Zoom = K; } } }
+						static int32 Told = 0;
+						if (Told++ < 12) UE_LOG(LogTemp, Display, TEXT("EyeTalk: camera coperta: chi parla %s, tu %s, distanza %.0f; lato %.0f, vicino %.2f, libero %d"), *Fc.ToCompactString(), *Eye.ToCompactString(), Far, Side, Zoom, bGot ? 1 : 0);
+						if (!bGot) { Zoom = -1.f; }   // da nessuna parte: si guarda coi tuoi occhi
+					}
+				}
+				Want = Zoom < 0.f ? Eye : SpotAt(Side, Zoom);
 			}
 			// le bande coprono sotto: chi parla sta al centro di quello che si vede
 			const float Down = V.Rows.Num() ? 2.2f + 0.8f * V.Rows.Num() : 1.6f;

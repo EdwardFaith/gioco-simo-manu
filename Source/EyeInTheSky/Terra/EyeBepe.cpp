@@ -6,6 +6,7 @@
 #include "Terra/EyeTerraGen.h"
 #include "Terra/EyeVoxelWorld.h"
 #include "Core/EyeAssets.h"
+#include "Terra/EyeStoryKit.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -301,7 +302,7 @@ void AEyeBepe::Pose(float Dt)
 		const FVector Tip = Limb[5]->GetComponentTransform().TransformPosition(FVector(10.5f, 0.f, 0.f));
 		const bool bHot = FMath::PerlinNoise1D(Time * 2.1f) > -0.25f;
 		Arc->SetWorldLocation(Tip);
-		Arc->SetIntensity(bHot ? FMath::FRandRange(3000.f, 9000.f) : 0.f);
+		Arc->SetIntensity(bHot ? FMath::FRandRange(350.f, 1300.f) * EyeStory::Num(TEXT("wd"), 1.f) : 0.f);
 		if (bHot && WeldT < 0.f)
 		{
 			WeldT = 0.06f;

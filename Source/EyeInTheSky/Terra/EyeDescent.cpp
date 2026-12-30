@@ -1024,7 +1024,7 @@ namespace EyeDescent
 				A += Dt * 26.f;
 				const FVector Q = Uv(EyeDeep::RampU + FMath::Cos(FMath::DegreesToRadians(A)) * 7.2f, EyeDeep::RampV + FMath::Sin(FMath::DegreesToRadians(A)) * 7.2f, 0.f);   // dalla parte di dentro: in fuori ci sono le auto
 				const FVector M = P->GetActorLocation();
-				const float Z = W->GroundNear(FVector(Q.X, Q.Y, M.Z + 90.f), 400.f);
+				const float Z = W->GroundNear(FVector(Q.X, Q.Y, M.Z + 20.f), 180.f);   // poco sopra i piedi: piu' in alto, verso la cima, si finisce nel solaio
 				if (FMath::Abs(Z - M.Z) < 170.f) { P->Teleport(FVector(Q.X, Q.Y, Z + 4.f)); P->SetView(A + 90.f, 6.f); Stuck = 0.f; } else { Stuck += Dt; if (Stuck > 3.f) { Check(false, *FString::Printf(TEXT("la rampa si interrompe a %.0f gradi, quota %.0f"), A, (M.Z - Uv(0.f, 0.f, 0.f).Z) / VoxelSize)); Leg = 41; LegT = 0.f; } }
 				if (FMath::FloorToInt(LegT / 8.f) != FMath::FloorToInt((LegT - Dt) / 8.f)) { Snap(*FString::Printf(TEXT("28rampa%.0f"), LegT)); }
 				break;

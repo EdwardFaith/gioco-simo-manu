@@ -499,7 +499,7 @@ namespace EyeDeep
 			}
 			if (D < 4.5f) { for (int32 z = Floor - 2; z < Top + 3; ++z) { Put(z, D > 3.3f && Mod(z, 8) == 5 ? (uint8)Lamp : (uint8)ConcreteDark); } return; }
 			for (int32 z = Floor - 1; z < Top + 14; ++z) { Put(z, 0); }
-			for (int32 k = 0; k < 9; ++k)
+			for (int32 k = 0; k < 8; ++k)   // l'ultimo giro esce all'aperto: un nono farebbe da coperchio
 			{
 				const int32 H = FMath::Min(Floor + FMath::FloorToInt(Rise * (k + A)), Top);
 				const uint8 T = D > RampR - 1.2f || D < 5.7f ? (uint8)Hazard : (Mod(FMath::FloorToInt(A * 48.f), 4) == 0 && D > 9.4f && D < 10.6f ? (uint8)Concrete : (uint8)Asphalt);

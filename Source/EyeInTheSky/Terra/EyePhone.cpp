@@ -1,5 +1,6 @@
 // EYE IN THE SKY - FASE C: il telefono (le mete) e lo zaino perso. Vedi EyePhone.h.
 #include "Terra/EyePhone.h"
+#include "Terra/EyeStory.h"
 #include "Terra/EyeVehicle.h"
 #include "Terra/EyeSurvivor.h"
 #include "Terra/EyeTerraBase.h"
@@ -79,7 +80,7 @@ FString AEyeGrave::Describe() const
 
 AEyeGrave* AEyeGrave::Drop(AEyeSurvivor* P)
 {
-	if (!P || !P->GetWorld()) { return nullptr; }
+	if (!P || !P->GetWorld() || EyeStory::Active()) { return nullptr; }   // (Claude di Manu) in campagna non hai uno zaino: niente borsa e niente faro
 	EyeItems::FInventory& Pack = P->GetInv();
 	int32 Have = 0;
 	for (int32 i = 0; i < EyeItems::Num; ++i) { Have += Pack.Count[i]; }
