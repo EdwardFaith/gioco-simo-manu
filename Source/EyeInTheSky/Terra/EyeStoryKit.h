@@ -24,12 +24,12 @@ class AEyeStoryProps : public AActor
 public:
 	AEyeStoryProps();
 	virtual void Tick(float Dt) override;
-	UStaticMeshComponent* Put(const TCHAR* Model, const FVector& At, const FRotator& Rot, const FVector& Scale = FVector(1.f), const FIntVector& Min = FIntVector::ZeroValue, const FIntVector& Num = FIntVector::ZeroValue, uint8 Under = 0);
+	UStaticMeshComponent* Put(const TCHAR* Model, const FVector& At, const FRotator& Rot, const FVector& Scale = FVector(1.f), const FIntVector& Min = FIntVector::ZeroValue, const FIntVector& Num = FIntVector::ZeroValue, uint8 Under = 0, bool bLoose = false);   // bLoose: sotto non e' una scatola piena, si contano i blocchi che ci sono
 	UTextRenderComponent* Sign(const FString& Text, const FVector& At, float Yaw, float Size, const FColor& C);
 	/** Far: fin da dove si vede accesa. */
 	UPointLightComponent* Light(const FVector& At, const FLinearColor& C, float Power, float Radius, float Far = 9000.f);
 private:
-	struct FProp { TWeakObjectPtr<UStaticMeshComponent> C; FIntVector Min, Num; uint8 Under = 0; };
+	struct FProp { TWeakObjectPtr<UStaticMeshComponent> C; FIntVector Min, Num; uint8 Under = 0; int32 Want = 0; };
 	struct FSign { TWeakObjectPtr<UTextRenderComponent> C; FIntVector On; };
 	TArray<FProp> Props;
 	TArray<FSign> Signs;

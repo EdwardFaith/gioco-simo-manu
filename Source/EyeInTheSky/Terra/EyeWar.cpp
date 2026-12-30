@@ -764,7 +764,7 @@ void AEyeWar::Announce(const FString& Msg, const FVector& Where, float MaxDist)
 	// da solo (o solo a chi e' vicino): il messaggio sullo schermo
 	if (AEyeSurvivor* Me = EyeNet::LocalSurvivor(this))
 	{
-		if (EyeStory::Active() && MaxDist <= 0.f) { return; }   // (Claude di Manu) nella storia le notizie dagli altri pianeti coprono le voci
+		if (EyeStory::Active() && (MaxDist <= 0.f || EyeStory::Escaping())) { return; }   // (Claude di Manu) nella storia le notizie dagli altri pianeti coprono le voci; nel primo capitolo anche quelle da vicino
 		if (MaxDist <= 0.f || FVector::Dist2D(Me->GetActorLocation(), Where) < MaxDist) { Me->ShowMessage(Msg, 4.f, false); }
 	}
 }

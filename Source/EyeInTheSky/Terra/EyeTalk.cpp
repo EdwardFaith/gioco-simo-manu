@@ -300,11 +300,12 @@ namespace EyeTalk
 			{
 				// mezzo busto di tre quarti; se dietro c'e' un muro ci si ferma prima
 				FVector D = Eye - Fc; D.Z = 0.f;
-				D = FRotator(0.f, W == B ? -9.f : 17.f, 0.f).RotateVector(D.GetSafeNormal(1e-4, FVector::ForwardVector));
+				const bool bGift = W == B && S.Step == EyeAwakening::Hall && !S.bHand && !S.bSent;   // ti porge il braccio: si guarda un po' dall'alto e di lato, se no il braccio gli copre la faccia
+				D = FRotator(0.f, W == B ? (bGift ? Num(TEXT("gy"), -26.f) : -9.f) : 17.f, 0.f).RotateVector(D.GetSafeNormal(1e-4, FVector::ForwardVector));
 				float Far = W == B ? 150.f : 205.f;
 				if (const AEyeVoxelWorld* Vw = AEyeVoxelWorld::Get(P)) { FIntVector V0; FVector Hp, Hn; float Hd = 0.f; if (Vw->Raycast(Fc + D * 40.f, D, Far, V0, Hp, Hn, Hd)) { Far = FMath::Max(70.f, Hd + 15.f); } }
 				Far = FMath::Clamp((float)FVector::Dist2D(Eye, Fc) - 42.f, 74.f, Far);
-				Want = Fc + D * Far + FVector(0.f, 0.f, W == B ? 12.f : 0.f);
+				Want = Fc + D * Far + FVector(0.f, 0.f, W == B ? (bGift ? Num(TEXT("gz"), 38.f) : 12.f) : 0.f);
 			}
 			// le bande coprono sotto: chi parla sta al centro di quello che si vede
 			const float Down = V.Rows.Num() ? 2.2f + 0.8f * V.Rows.Num() : 1.6f;

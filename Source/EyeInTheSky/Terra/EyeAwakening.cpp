@@ -1054,9 +1054,9 @@ namespace EyeAwakening
 			else if (Phase == 1)
 			{
 				const float D = (float)FVector::Dist2D(B->Feet(), Me);
-				if (D > 170.f) { if (FMath::Fmod(S.T, 0.4f) < Dt) { B->Go(Me + (B->Feet() - Me).GetSafeNormal2D() * 130.f, (Me - B->Feet()).Rotation().Yaw); } }
+				if (D > 184.f) { if (FMath::Fmod(S.T, 0.4f) < Dt) { B->Go(Me + (B->Feet() - Me).GetSafeNormal2D() * 152.f, (Me - B->Feet()).Rotation().Yaw); } }
 				B->Arms(EBepeArms::Hold);
-				if (D < 200.f && !S.Lines.Num() && S.T > 4.f)
+				if (D < 214.f && !S.Lines.Num() && S.T > 4.f)
 				{
 					S.Prompt = TEXT("F   GUARDA COSA TI HA PORTATO"); S.bMineUse = true;
 					if (S.bUse || Test()) { Phase = 2; bAsked = true; Quiet(); S.bLock = true; S.Screen = EScreen::Talk; if (AEyeStoryHands* H = S.Hands.Get()) { H->Show(1, false); } if (AEyeDoll* Dl = S.Doll.Get()) { Dl->HasHead(true); } EyeTalk::Start(EyeTalk::Offer); break; }

@@ -58,7 +58,8 @@ namespace EyeDescent
 		TArray<TWeakObjectPtr<UPointLightComponent>> BaseLights;
 		int32 Talker = -1, Tales = 0, Stage = 0, Waves = 0, FilmN = 0, GasFull = 0, GenFull = 0, AntFull = 0, TankFull = 0;
 		float Ambient = 8.f, Truce = -1.f, Reinf = 30.f, SafeT = 0.f, HeldT = 0.f, Hint = 0.f;
-		bool bDressed = false, bMustered = false, bGasGone = false, bBaseUp = false, bQuietBase = false, bRampTold = false, bHigh = false, bRadioDone = false, bAway = true, bLifted = false;
+		int32 RampTold = 0;   // quante cose ha gia' detto sulla rampa
+		bool bDressed = false, bMustered = false, bGasGone = false, bBaseUp = false, bQuietBase = false, bHigh = false, bRadioDone = false, bAway = true, bLifted = false;
 		float ShipT = 0.f;
 		FVector ShipHome = FVector::ZeroVector;
 		FVector Safe = FVector::ZeroVector, CamDeck = FVector::ZeroVector;
@@ -621,7 +622,8 @@ namespace EyeDescent
 		Squads.Reset(); Loot.Reset(); Corpses.Reset(); BaseLights.Reset(); Platform.Reset();
 		Talker = -1; Tales = Stage = Waves = FilmN = GasFull = GenFull = AntFull = TankFull = 0;
 		Ambient = 8.f; Truce = -1.f; Reinf = 30.f; SafeT = HeldT = Hint = 0.f; Safe = FVector::ZeroVector;
-		bDressed = bMustered = bGasGone = bBaseUp = bQuietBase = bRampTold = bHigh = bRadioDone = bLifted = false; bAway = true;
+		RampTold = 0;
+		bDressed = bMustered = bGasGone = bBaseUp = bQuietBase = bHigh = bRadioDone = bLifted = false; bAway = true;
 	}
 
 	void Muster(AEyeSurvivor* P, bool bAll)
@@ -659,6 +661,29 @@ namespace EyeDescent
 			for (int32 u = -Half.X; u < Half.X; ++u) for (int32 v = -Half.Y; v < Half.Y; ++v) for (int32 h = 0; h < 2; ++h) { PutU(U + u, V + v, h, HiddenHull); }
 			Pr->Put(TEXT("CAR_C_Auto"), Uv(U - 0.5f, V - 0.5f, 0.f), FRotator(0.f, K.Yaw, 0.f), FVector(1.f), Cell(U - Half.X, V - Half.Y, 0), FIntVector(Half.X * 2, Half.Y * 2, 2), RustMetal);
 		}
+		// la rampa del parcheggio: chi stava uscendo e' rimasto li'. In salita, storte come il pavimento
+		struct FStuck { int32 K, Q; float Turn; bool bDown; };
+		static const FStuck Stuck[] = { { 0, 2, 7.f, false }, { 1, 1, -5.f, false }, { 1, 3, 9.f, true }, { 2, 2, -8.f, false }, { 3, 1, 4.f, false }, { 3, 3, -6.f, false }, { 4, 2, 11.f, true }, { 5, 3, 5.f, false }, { 6, 1, -9.f, false } };
+		for (const FStuck& K : Stuck)
+		{
+			const FIntPoint C(EyeDeep::RampU + (K.Q == 1 ? 11 : (K.Q == 3 ? -11 : 0)), EyeDeep::RampV + (K.Q == 2 ? 11 : 0)), Half = K.Q == 2 ? FIntPoint(4, 2) : FIntPoint(2, 4);
+			if (!DW->IsAreaReady(Uv(C.X, C.Y), 0)) { continue; }
+			int32 Lo = 9999, Hi = -1;
+			for (int32 u = -Half.X; u < Half.X; ++u) for (int32 v = -Half.Y; v < Half.Y; ++v)
+			{
+				const float X = C.X + u + 0.5f - EyeDeep::RampU, Y = C.Y + v + 0.5f - EyeDeep::RampV;
+				const int32 H = FMath::FloorToInt(16.f * (K.K + FMath::Frac(FMath::Atan2(X, -Y) / (2.f * PI) + 1.f)));
+				for (int32 h = H; h < H + 2; ++h) { if (!GetU(C.X + u, C.Y + v, h)) { PutU(C.X + u, C.Y + v, h, HiddenHull); } }
+				Lo = FMath::Min(Lo, H); Hi = FMath::Max(Hi, H + 2);
+			}
+			const float Up = K.Q == 1 ? 90.f : (K.Q == 2 ? 180.f : -90.f);
+			Pr->Put(TEXT("CAR_C_Auto"), Uv(C.X - 0.5f, C.Y - 0.5f, 16.f * (K.K + K.Q * 0.25f) - 0.2f), FRotator(K.bDown ? -13.f : 13.f, Up + K.Turn + (K.bDown ? 180.f : 0.f), 0.f), FVector(1.f), Cell(C.X - Half.X, C.Y - Half.Y, Lo), FIntVector(Half.X * 2, Half.Y * 2, Hi - Lo), RustMetal, true);
+		}
+		for (int32 k = 0; k < 7; ++k)
+		{
+			static const FColor Tint[] = { FColor(255, 214, 150), FColor(90, 235, 255), FColor(255, 110, 200), FColor(255, 214, 150), FColor(110, 255, 150), FColor(255, 90, 80), FColor(90, 235, 255) };
+			Pr->Sign(FString::Printf(TEXT("-%d"), 7 - k), Uv(EyeDeep::RampU - 0.5f, EyeDeep::RampV + 14.4f, 16.f * k + 16.6f), -90.f, 150.f, Tint[k]);
+		}
 		// il campo sotto il Pozzo
 		struct FThing { const TCHAR* Model; int32 U, V, W, D, H; float Yaw; uint8 Under; };
 		static const FThing Things[] = { { TEXT("ARR_R_Casse"), 180, 22, 2, 2, 2, 12.f, Crate }, { TEXT("ARR_R_Casse"), 176, 5, 2, 2, 2, -24.f, CrateMil }, { TEXT("ARR_R_Barile"), 179, 6, 1, 1, 2, 0.f, RustMetal }, { TEXT("ARR_R_Barile"), 183, 23, 1, 1, 2, 40.f, RustMetal }, { TEXT("ARR_R_Casse"), -30, 141, 2, 2, 2, 30.f, CrateMil } };
@@ -690,7 +715,7 @@ namespace EyeDescent
 		if (S.Step == Ride) { S.Step = City; }
 		if (S.Step == Blast || S.Step == Hack || S.Step == Board || S.Step == Fly) { S.Step = FMath::CountBits(S.Blown) >= 3 ? (int32)Hack : (int32)Base; S.Hack = 0.f; Waves = 0; }
 		Deck(0.f);
-		Dress(P);
+		if (S.Step != City) { Dress(P); }   // in citta' lo fa il passo, quando le strade sono tutte arrivate: prima non ci sarebbe dove posarle
 		if (S.Step == City) { Muster(P, true); for (FSquad& Q : Squads) { if (Q.Mood != EMood::Pass) { Q.Mood = EMood::Calm; for (int32 k = 0; k < Q.L.Num(); ++k) { if (Q.L[k].IsValid()) { Mark(Q.L[k].Get(), true); if (Q.Hp.IsValidIndex(k)) { Q.Hp[k] = Q.L[k]->GetHealth(); } } } } } }
 		if (S.Step == Base)
 		{
@@ -767,7 +792,7 @@ namespace EyeDescent
 		{
 		case City:
 		{
-			if (!bDressed && (S.T > 60.f || (W->RenewLeft(Uv(-10.f, 0.f), 178.f * VoxelSize) == 0 && W->RenewLeft(Uv(95.f, 0.f), 178.f * VoxelSize) == 0))) { Dress(P); }   // quando le strade hanno finito di riaccendersi
+			if (!bDressed && W->IsAreaReady(Uv(-150.f, 14.f), 1) && W->IsAreaReady(Uv(EyeDeep::RampU, EyeDeep::RampV), 1) && W->IsAreaReady(Uv(180.f, 14.f), 1) && (S.T > 60.f || (W->RenewLeft(Uv(-10.f, 0.f), 178.f * VoxelSize) == 0 && W->RenewLeft(Uv(95.f, 0.f), 178.f * VoxelSize) == 0))) { Dress(P); }   // quando le strade hanno finito di riaccendersi
 			Patrols(P, Dt);
 			TakeLoot(P);
 			GasWatch(P);
@@ -786,6 +811,14 @@ namespace EyeDescent
 					{ -46.f, 130.f, 26.f, TEXT("ECCO IL PARCHEGGIO. E QUELLA PALLA GIALLA E' GAS. LO DICO COSI', PER CONVERSARE.") }, { -20.f, 80.f, 26.f, TEXT("QUI C'ERA L'ACQUA. ADESSO C'E' QUASI ACQUA.") }, { 160.f, 14.f, 22.f, TEXT("PIANO. QUELLO CON LA VOCE GROSSA E' IL SERGENTE. A LUI PIACE CHI RIPETE.") } };
 				static uint32 Seen = 0;
 				for (int32 k = 0; k < (int32)UE_ARRAY_COUNT(See); ++k) { if (!(Seen & (1u << k)) && FVector2D(U.X - See[k].U, U.Y - See[k].V).Size() < See[k].R) { Seen |= 1u << k; if (!S.bSent) { Say(BEPE, See[k].Text); Hint = 20.f; } break; } }
+			}
+			// la rampa e' lunga: ogni tanto dice la sua
+			if (!S.bSent && RampTold < 3 && !S.Lines.Num() && FVector2D(U.X - EyeDeep::RampU, U.Y - EyeDeep::RampV).Size() < 15.f)
+			{
+				struct FStep1 { float H; const TCHAR* Text; EBepeMood Mood; };
+				static const FStep1 Up[3] = { { 7.f, TEXT("SETTE PIANI DI PARCHEGGIO. E NESSUNO SI RICORDAVA MAI DOVE."), EBepeMood::Calm }, { 33.f, TEXT("GUARDA DI LA', DOVE MANCA IL MURO. DA QUI SEMBRA QUASI CHE DORMA."), EBepeMood::Sad }, { 88.f, TEXT("SENTI? ARIA. ARIA VERA. ...CREDO. NON HO IL NASO."), EBepeMood::Happy } };
+				const float Hh = (float)(Me.Z - Uv(0.f, 0.f, 0.f).Z) / VoxelSize;
+				if (Hh > Up[RampTold].H) { Say(BEPE, Up[RampTold].Text, 4.f); B->Feel(Up[RampTold].Mood); ++RampTold; }
 			}
 			Chatting(P);
 			// l'ascensore: tuo se il sergente ci ha creduto, o se non c'e' piu' nessuno a dirti di no
@@ -989,7 +1022,7 @@ namespace EyeDescent
 				// sale la chiocciola davvero, un passo alla volta: dove non si passa resta fermo e lo dice
 				static float A = -90.f; static FVector Last = FVector::ZeroVector; static float Stuck = 0.f;
 				A += Dt * 26.f;
-				const FVector Q = Uv(EyeDeep::RampU + FMath::Cos(FMath::DegreesToRadians(A)) * 10.f, EyeDeep::RampV + FMath::Sin(FMath::DegreesToRadians(A)) * 10.f, 0.f);
+				const FVector Q = Uv(EyeDeep::RampU + FMath::Cos(FMath::DegreesToRadians(A)) * 7.2f, EyeDeep::RampV + FMath::Sin(FMath::DegreesToRadians(A)) * 7.2f, 0.f);   // dalla parte di dentro: in fuori ci sono le auto
 				const FVector M = P->GetActorLocation();
 				const float Z = W->GroundNear(FVector(Q.X, Q.Y, M.Z + 90.f), 400.f);
 				if (FMath::Abs(Z - M.Z) < 170.f) { P->Teleport(FVector(Q.X, Q.Y, Z + 4.f)); P->SetView(A + 90.f, 6.f); Stuck = 0.f; } else { Stuck += Dt; if (Stuck > 3.f) { Check(false, *FString::Printf(TEXT("la rampa si interrompe a %.0f gradi, quota %.0f"), A, (M.Z - Uv(0.f, 0.f, 0.f).Z) / VoxelSize)); Leg = 41; LegT = 0.f; } }
@@ -1018,7 +1051,7 @@ namespace EyeDescent
 		}
 		case Hack: if (Once1(2.f)) { P->SetView(-150.f, 4.f); } if (Once1(5.f)) { if (B) { const FRotator R = (B->Head() - P->GetEye()).Rotation(); P->SetView(R.Yaw, R.Pitch); } Snap(TEXT("40apre")); } if (Once1(9.f)) { P->SetView(180.f, 0.f); Snap(TEXT("41difendi")); } if (KillT > 2.4f) { KillT = 0.f; Kill(9000.f); } break;
 		case Board: if (Once1(0.5f)) { P->Teleport(ShipFeet() + FVector(-480.f, 200.f, 6.f)); P->SetView(-20.f, 6.f); } if (Once1(1.5f)) { Snap(TEXT("42sali")); } break;
-		case Fly: if (Once1(2.f)) { Snap(TEXT("43volo1")); } if (Once1(6.5f)) { Check(P->IsRiding(), TEXT("al timone della nave rubata")); } S.bThrust = T > 1.f && T < 16.f; if (Once1(6.5f)) { Snap(TEXT("44volo2")); } if (Once1(14.f)) { Snap(TEXT("45radio1")); } if (Once1(24.f)) { Snap(TEXT("46radio2")); } break;
+		case Fly: if (Once1(2.f)) { Snap(TEXT("43volo1")); } if (Once1(13.f)) { Check(P->IsRiding(), TEXT("al timone della nave rubata")); } S.bThrust = T > 1.f && T < 16.f; if (Once1(6.5f)) { Snap(TEXT("44volo2")); } if (Once1(14.f)) { Snap(TEXT("45radio1")); } if (Once1(24.f)) { Snap(TEXT("46radio2")); } break;
 		case Free:
 			S.bThrust = false;
 			if (Once1(3.f)) { Snap(TEXT("47fine")); }

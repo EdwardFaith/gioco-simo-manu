@@ -45,7 +45,7 @@ AEyeStoryProps::AEyeStoryProps()
 	RootComponent->SetMobility(EComponentMobility::Movable);
 }
 
-UStaticMeshComponent* AEyeStoryProps::Put(const TCHAR* Model, const FVector& At, const FRotator& Rot, const FVector& Scale, const FIntVector& Min, const FIntVector& Num, uint8 Under)
+UStaticMeshComponent* AEyeStoryProps::Put(const TCHAR* Model, const FVector& At, const FRotator& Rot, const FVector& Scale, const FIntVector& Min, const FIntVector& Num, uint8 Under, bool bLoose)
 {
 	UStaticMesh* M = EyeAssets::CloseBody(Model);
 	if (!M) { UE_LOG(LogTemp, Warning, TEXT("EyeStoria: manca il modello %s"), Model); return nullptr; }
@@ -59,6 +59,12 @@ UStaticMeshComponent* AEyeStoryProps::Put(const TCHAR* Model, const FVector& At,
 	C->RegisterComponent();
 	FProp P;
 	P.C = C; P.Min = Min; P.Num = Num; P.Under = Under;
+	P.Want = Num.X * Num.Y * Num.Z;
+	if (AEyeVoxelWorld* W = bLoose ? AEyeVoxelWorld::Get(this) : nullptr)
+	{
+		P.Want = 0;
+		for (int32 x = 0; x < Num.X; ++x) for (int32 y = 0; y < Num.Y; ++y) for (int32 z = 0; z < Num.Z; ++z) { P.Want += (W->GetVoxel(EyeStory::S.C + Min + FIntVector(x, y, z)) & 0x7F) == HiddenHull ? 1 : 0; }
+	}
 	if (Num.X > 0) { Props.Add(P); }
 	return C;
 }
@@ -108,9 +114,9 @@ void AEyeStoryProps::Tick(float Dt)
 		FProp& P = Props[Next];
 		UStaticMeshComponent* C = P.C.Get();
 		if (!C) { Props.RemoveAtSwap(Next); Next = 0; continue; }
-		bool bHole = false;
-		for (int32 x = 0; x < P.Num.X && !bHole; ++x) for (int32 y = 0; y < P.Num.Y && !bHole; ++y) for (int32 z = 0; z < P.Num.Z && !bHole; ++z) { bHole = (W->GetVoxel(O + P.Min + FIntVector(x, y, z)) & 0x7F) != HiddenHull; }
-		if (!bHole) { continue; }
+		int32 Here1 = 0;
+		for (int32 x = 0; x < P.Num.X; ++x) for (int32 y = 0; y < P.Num.Y; ++y) for (int32 z = 0; z < P.Num.Z; ++z) { Here1 += (W->GetVoxel(O + P.Min + FIntVector(x, y, z)) & 0x7F) == HiddenHull ? 1 : 0; }
+		if (Here1 >= P.Want) { continue; }
 		// il guscio va in pezzi: restano i cubetti che c'erano sotto
 		EyeNet::FApplyScope Here;
 		for (int32 x = 0; x < P.Num.X; ++x) for (int32 y = 0; y < P.Num.Y; ++y) for (int32 z = 0; z < P.Num.Z; ++z)
@@ -318,6 +324,7 @@ namespace EyeStory
 		if (!S.bOn || !S.bBuilt || S.bOwnBomb || S.Step >= EyeAwakening::Fly) { return false; }
 		const FVector D = Center / VoxelSize;
 		if (!EyeDeep::Covers(FMath::FloorToInt(D.X), FMath::FloorToInt(D.Y), 20.f)) { return false; }
+		if (S.Step >= EyeAwakening::Base && Center.Z > Uv(0.f, 0.f, 60.f).Z && Center.Z < Uv(0.f, 0.f, (float)(EyeDeep::Top - EyeDeep::Floor)).Z - 120.f) { return true; }   // davanti alla base i crateri restano bassi: non diventano pozzi
 		const AEyeSurvivor* P = S.World.IsValid() ? EyeNet::LocalSurvivor(S.World.Get()) : nullptr;
 		if (Radius <= 600.f && P && FVector::Dist(P->GetActorLocation(), Center) < 3500.f) { return false; }
 		static int32 Told = 0;

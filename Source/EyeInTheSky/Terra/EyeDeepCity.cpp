@@ -441,6 +441,24 @@ namespace EyeDeep
 			for (const FIntPoint& C : { FIntPoint(180, 34), FIntPoint(226, -6), FIntPoint(230, 38), FIntPoint(188, -14) }) { if (U == C.X && V == C.Y) { for (int32 z = 0; z < 9; ++z) { Put(z, z == 8 ? (uint8)Lamp : (uint8)Steel); } } }
 		}
 
+		/** Gli squarci della rampa verso la citta': ai primi tre piani il muro e' venuto giu', e si guarda dall'alto. */
+		void RampView(uint8* Col, int32 U, int32 V)
+		{
+			const float X = U + 0.5f - RampU;
+			if (V >= RampV - 8 || V < RampV - RampR - 13 || FMath::Abs(X) > 9.f) { return; }
+			for (int32 k = 1; k <= 3; ++k)
+			{
+				const float Wd = 5.6f - k * 0.3f + 1.6f * Ns(V / 3.f + k * 9.f, k * 5.f), Mid = Floor + 16.f * k + 3.6f + 0.6f * Ns(U / 3.f, V / 4.f + k), Hh = 3.3f * FMath::Sqrt(FMath::Max(0.f, 1.f - FMath::Square(X / Wd)));
+				if (Hh <= 0.f) { continue; }
+				for (int32 z = FMath::CeilToInt(Mid - Hh); z <= FMath::FloorToInt(Mid + Hh); ++z)
+				{
+					if (z < Floor + 16 * k + 1) { continue; }   // resta un muretto
+					const bool bIron = z >= FMath::FloorToInt(Mid + Hh) - 1 && Mod(U, 3) == 0 && V > RampV - RampR - 4;
+					Col[z * ChunkSize * ChunkSize] = bIron ? (uint8)Rebar : (uint8)0;
+				}
+			}
+		}
+
 		/** La rampa del parcheggio: una chiocciola larga cinque metri che sale per 60 metri nella roccia. */
 		void RampColumn(uint8* Col, int32 U, int32 V)
 		{
@@ -458,11 +476,25 @@ namespace EyeDeep
 				}
 				Put(Floor - 1, Asphalt);
 			}
-			if (D > RampR + 2.f) { return; }
+			if (D > RampR + 2.f) { RampView(Col, U, V); return; }
 			const float A = FMath::Frac(FMath::Atan2(X, -Y) / (2.f * PI) + 1.f);   // 0 all'entrata, poi in tondo
 			if (D > RampR)
 			{
-				for (int32 z = Floor - 2; z < Top; ++z) { const bool bIn = FMath::Abs(X) <= 5.5f && Y < 0.f && z >= Floor && z < Floor + 7; if (!bIn) { Put(z, Mod(z, 8) == 0 ? (uint8)ConcreteDark : (uint8)Concrete); } }
+				// una linea di luce sale con la rampa e cambia colore a ogni piano; a pezzi, perche' da allora non l'ha cambiata nessuno
+				static const uint8 Line[] = { Lamp, NeonCyan, NeonPink, Lamp, NeonGreen, NeonRed, NeonCyan, Lamp };
+				for (int32 z = Floor - 2; z < Top; ++z)
+				{
+					if (FMath::Abs(X) <= 5.5f && Y < 0.f && z >= Floor && z < Floor + 7) { continue; }
+					uint8 T = Mod(z, 8) == 0 ? (uint8)ConcreteDark : (uint8)Concrete;
+					if (z >= Floor && D < RampR + 1.2f)
+					{
+						const float Tn = (z - Floor) / Rise - A; const int32 k = FMath::FloorToInt(Tn), Rel = FMath::FloorToInt((Tn - k) * Rise);
+						if (k >= 0 && k < 8 && Rel == 5) { T = Hash01(Hash(FMath::FloorToInt(A * 22.f), k, 0x11AEu)) < 0.62f ? Line[k] : (uint8)Steel; }
+						else if (k >= 0 && k < 8 && Rel <= 1) { T = Mod(FMath::FloorToInt(A * 94.f), 6) < 3 ? (uint8)Hazard : (uint8)ConcreteDark; }
+					}
+					Put(z, T);
+				}
+				RampView(Col, U, V);
 				return;
 			}
 			if (D < 4.5f) { for (int32 z = Floor - 2; z < Top + 3; ++z) { Put(z, D > 3.3f && Mod(z, 8) == 5 ? (uint8)Lamp : (uint8)ConcreteDark); } return; }
